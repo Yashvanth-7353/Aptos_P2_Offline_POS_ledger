@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# Aptos P2 — ignore rules for secrets, local state, and generated artifacts.
+#
+# Invariant: nothing that is a secret, environment-specific, machine-local, or
+# reproducible from source may be committed. `.env.example` stays tracked
+# because it contains only safe local defaults.
+# ---------------------------------------------------------------------------
+
+# Environment files and credentials (never commit real values)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Node dependencies and package manager caches
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+
+# Compiled output and incremental build state
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Test, coverage, and report artifacts
+coverage/
+.nyc_output/
+*.lcov
+junit.xml
+test-results/
+vitest-report/
+reports/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Local databases: POS simulator SQLite files and any ad-hoc local DB
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+pos-simulator/data/
+pos-simulator/leases/
+
+# Docker / local database data volumes
+pgdata/
+postgres-data/
+docker-volumes/
+
+# Generated harness fixtures, dumps, and benchmark output
+harness/output/
+harness/tmp/
+tmp/
+.tmp/
+*.csv.gz
+
+# Tooling and OS noise
+.freebuff/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
