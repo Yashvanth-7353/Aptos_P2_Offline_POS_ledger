@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting), T005 (unit testing) and T006 (source directory skeleton) are complete and verified, as is T007 (environment validation).** The repository has a compiling TypeScript project with a working test suite, an explicit layer map, and a fail-fast environment contract: all gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and 14 unit tests pass. There is still no product code, no HTTP server, no database, and no worker; `src/` contains `shared/service-info.ts` and `bootstrap/config/app-config.ts` plus boundary documentation.
+**Phase 0 tooling tasks T001–T006 are complete and verified, as are T007 (environment validation) and T008 (structured logging).** The repository has a compiling TypeScript project with a working test suite, an explicit layer map, a fail-fast environment contract, and a JSON logger that redacts credentials: all gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and 23 unit tests pass. There is still no product code, no HTTP server, no database, and no worker; `src/` contains `shared/service-info.ts`, `shared/logging/*`, and `bootstrap/config/app-config.ts` plus boundary documentation.
 
 ---
 
@@ -36,11 +36,11 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007 |
-| Current task ID | None in progress. Next task is **T008** — Add structured application logging |
-| Remaining major tasks | T008–T104 (Phases 0–12 of `TODO.md`) |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008 |
+| Current task ID | None in progress. Next task is **T009** — Add PostgreSQL Docker service |
+| Remaining major tasks | T009–T104 (Phases 0–12 of `TODO.md`) |
 | Application run status | Not runnable as a service. Typecheck, build, lint, format and test checks all pass (2 unit tests); no HTTP server, worker, or simulator exists. |
-| Test status | Vitest installed; 14 unit tests in 2 files, all passing headlessly (service label, environment contract); coverage reporting works. No integration, concurrency, replay, or failure tests yet. |
+| Test status | Vitest installed; 23 unit tests in 3 files, all passing headlessly (service label, environment contract, logging and redaction); coverage reporting works. No integration, concurrency, replay, or failure tests yet. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
 | Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
 | Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -56,6 +56,7 @@
 7. **Unit test runner** (`vitest`, `@vitest/coverage-v8`, `tsconfig.build.json`) — three npm scripts plus a first real test; the production build config excludes test files so tests are typechecked but never compiled into `dist/`.
 8. **Source directory skeleton with boundary documentation** (`src/README.md`, `src/bootstrap/`, `src/api/`, `src/workers/`, `src/modules/`, `migrations/`) — each directory states its responsibility, allowed dependencies, and forbidden imports; no empty per-module trees were created in advance.
 9. **Fail-fast environment contract** (`src/bootstrap/config/app-config.ts`, `.env.example`) — one Zod schema validates every required variable, maps it to a frozen camelCase `AppConfig`, and reports all problems by variable name without echoing secret values.
+10. **Structured JSON logging with redaction** (`src/shared/logging/`) — Pino root logger with service/env base fields, request/correlation ID child loggers, and path-based redaction proven by tests to strip bearer tokens and signed lease tokens.
 
 No product feature exists yet.
 
@@ -112,6 +113,10 @@ Aptos/P2
 │   │       └── app-config.test.ts   12 unit tests for the environment contract — IMPLEMENTED
 │   ├── modules/              Business modules (README only until the first module) — SKELETON
 │   ├── shared/
+│   │   ├── logging/
+│   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
+│   │   │   ├── logger.ts             Pino factory, redaction, request context — IMPLEMENTED
+│   │   │   └── logger.test.ts        9 tests for JSON shape, levels, redaction — IMPLEMENTED
 │   │   ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
 │   │   └── service-info.test.ts  First unit test (Vitest) — IMPLEMENTED
 │   └── workers/              Background workers (README only until T040) — SKELETON
@@ -851,6 +856,107 @@ All issues are reported at once rather than one per restart, so a misconfigured 
 - **Secrets must be ≥ 32 characters:** a short HMAC key is a genuine weakness in the lease-signing scheme, not a formatting preference.
 - **No `dotenv`:** Node's `--env-file` and Compose both supply variables; adding a parser would duplicate the runtime's own feature.
 
+### C.8 T008 — Structured application logging
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+One JSON logger for every process role, with stable base fields, request/correlation identifiers, and redaction of credentials so logs can be shipped and read without leaking terminal bearer tokens or signed lease tokens.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 requires Fastify's Pino logger with structured JSON and no secrets or raw terminal tokens; §2.1 requires worker health visibility; `CONVENTIONS.md` §13 requires structured logs with `requestId`/`correlationId` and the listed identifiers, and forbids logging bearer tokens, lease tokens, or card credentials. `PROJECT.md` §8 lists auditability and safe logging.
+
+#### 3. Engineering problem being solved
+
+Offline POS traffic is retried and reconciled, so the same batch appears in many log lines; without a correlation ID and structured fields an incident cannot be reconstructed. At the same time, the authorization header and the signed lease token are exactly the values an engineer is tempted to log while debugging — redaction makes that harmless rather than relying on discipline.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `src/shared/logging/log-levels.ts` | New. `LOG_LEVELS` tuple and `LogLevel` type. |
+| `src/shared/logging/logger.ts` | New. `createLogger`, `REDACT_PATHS`, `createRequestLogger`, `newRequestId`. |
+| `src/shared/logging/logger.test.ts` | New. 9 tests. |
+| `src/bootstrap/config/app-config.ts` | Uses the shared `LOG_LEVELS` instead of a duplicated literal list; re-exports `LogLevel`. |
+| `package.json` / `package-lock.json` | `pino` 10.4.0 added as a runtime dependency. |
+
+#### 5. Responsibility of each file
+
+- `log-levels.ts` is the single vocabulary for levels, imported by both the environment schema and the logger factory, so the two cannot drift.
+- `logger.ts` owns record shape (`service`, `env`, ISO time), redaction paths, and the request-context child-logger contract. Nothing else constructs a Pino instance.
+- The test file captures real serialized output through an injected `Writable` stream, so assertions read the same bytes a log shipper would.
+
+#### 6. Complete execution flow
+
+1. A process entry point loads validated configuration (T007) and calls `createLogger({ level, environment })` once.
+2. Per request or batch, `createRequestLogger(root, { requestId, correlationId?, terminalId?, storeId?, batchId? })` returns a child logger with those fields bound; absent fields are omitted rather than logged as `undefined`.
+3. Each log call serializes to one JSON line; the redactor removes configured paths before serialization.
+
+#### 7. Business rules and validation logic
+
+| Concern | Rule |
+|---|---|
+| Output format | Always newline-delimited JSON; no pretty-printer dependency |
+| Base fields | `service`, `env`, ISO-8601 `time` (no hostname/PID noise) |
+| Redacted paths | `authorization`, `cookie`, `password`, `secret`, `token`, `leaseToken`, `terminalToken`, plus `req.headers.authorization`, `req.headers.cookie`, `req.headers["x-terminal-token"]`, plus one-level wildcards `*.authorization`, `*.password`, `*.secret`, `*.token`, `*.leaseToken`, `*.terminalToken` |
+| Censor | Constant `[REDACTED]` so filtering is reliable |
+| Level | From configuration; `silent` supported |
+
+#### 8. Database operations
+
+None.
+
+#### 9. Transaction boundaries
+
+None. Logging never participates in a database transaction and must not throw into a business path.
+
+#### 10. Concurrency handling
+
+Pino serialises writes per destination and the root logger is immutable; child loggers share the destination safely across concurrent async work. Request-scoped fields live on the child, never on shared mutable state.
+
+#### 11. Error handling and failure recovery
+
+Redaction is applied by the logger, not by callers, so a forgotten field name cannot leak a token that matches a configured path. The test suite covers the three shapes credentials actually take (top-level fields, HTTP headers, nested lease objects).
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Secret nested one level deep (`lease.leaseToken`) | Covered by `*.leaseToken`; the surrounding object stays readable |
+| Wildcards hiding useful data | Only credential field names are wildcarded, not whole subtrees |
+| `undefined` optional context | Omitted by `createRequestLogger` |
+| Pretty logs in development | Not baked in; JSON can be piped to any formatter without changing payloads |
+| `x-terminal-token` header | Explicit path, because bracket notation is required for the hyphenated header name |
+| Logger used by worker processes | Same factory; no HTTP dependency in the module |
+
+#### 13. APIs or interfaces involved
+
+`createLogger(settings, destination?)`, `createRequestLogger(parent, context)`, `newRequestId()`, `REDACT_PATHS`, `REDACTED`. No HTTP surface; Fastify integration happens in T032 using this factory's settings.
+
+#### 14. Tests written and what they verify
+
+`src/shared/logging/logger.test.ts` (9 tests): JSON record shape with base fields and ISO time; level filtering; top-level credential redaction (`authorization`, `token`, `password`, `leaseToken`); HTTP header redaction while keeping safe headers; nested lease token redaction with the object preserved; request-context binding; omission of absent context fields; redaction preserved on child loggers; UUID-shaped unique request IDs.
+
+#### 15. Actual results
+
+`npm test` → `Test Files 3 passed (3)`, `Tests 23 passed (23)`. A built-logger demo printed:
+
+```json
+{"level":30,"time":"2026-12-04T18:42:44.786Z","service":"aptos-p2-pos-ledger","env":"demo","batchId":"b-1","token":"[REDACTED]","lease":{"leaseToken":"[REDACTED]"},"msg":"batch accepted"}
+```
+
+During implementation `npm run typecheck` failed with `TS2304: Cannot find name 'LogLevel'` in `app-config.ts` while all tests still passed, because Vitest transpiles without type checking. The stale reference was fixed by importing the type, and every gate was re-run clean.
+
+#### 16. Architectural decisions and reasons
+
+- **Logger lives in `shared`, not `bootstrap`:** both the API and worker processes need it, and `shared` may not import from `bootstrap`. Configuration therefore passes a plain `{ level, environment }` object rather than the `AppConfig` type.
+- **Log levels defined in `shared`:** avoids a circular dependency and a duplicated literal list between the schema and the logger.
+- **Redaction by path, not by call-site discipline:** the failure mode (a token in a log line) is irreversible, so the control belongs in the logger.
+- **No `pino-pretty`:** structured JSON is the requirement; development readability can be achieved by piping, without adding a runtime dependency or changing payloads.
+- **No `hostname`/`pid` base fields:** this system runs many containers; service/env/time plus correlation IDs are more useful, and host noise makes records harder to compare.
+
 ---
 
 ## D. Database implementation
@@ -1047,6 +1153,21 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 | 6 | Fail fast on invalid config | built loader with `loadConfig({})` | throws with every missing variable named | `ConfigurationError` listing `DATABASE_URL`, `TERMINAL_TOKEN_SECRET`, `LEASE_HMAC_SECRET`; no secret values printed | PASS |
 | 7 | `.env.example` is valid | `node --env-file=.env.example` + `loadConfig()` | parses successfully | `{"nodeEnv":"development","logLevel":"debug","apiPort":3001,"batchMaxEvents":500,"batchMaxBytes":1048576}` | PASS |
 
+### G.10 T008 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Full suite | `npm test` | all pass | `Test Files 3 passed (3)`, `Tests 23 passed (23)` | PASS |
+| 2 | Typecheck | `npm run typecheck` | exit 0 | exit 0 (after fixing the `LogLevel` reference) | PASS |
+| 3 | Lint | `npm run lint` | exit 0 | exit 0 | PASS |
+| 4 | Formatting | `npm run format:check` | exit 0 | exit 0 | PASS |
+| 5 | Build | `npm run build` | exit 0 | exit 0 | PASS |
+| 6 | Real output contains no secrets | built logger with `token` and `lease.leaseToken` | `[REDACTED]`, no raw values | `"token":"[REDACTED]","lease":{"leaseToken":"[REDACTED]"}` | PASS |
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `TS2304: Cannot find name 'LogLevel'` in `app-config.ts` | Moving `LogLevel` to `shared/logging` removed the local alias still referenced by `AppConfig`, and Vitest transpiles without type checking so tests stayed green | Imported `type LogLevel`, re-exported it, re-ran typecheck, tests, lint, format and build |
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -1066,7 +1187,8 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T005 unit testing | `chore/strict-typescript` | `Add Vitest unit testing` (single commit) | `src/shared/service-info.test.ts`, `tsconfig.build.json`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | Redundant branch removed | — | — | remote and local `chore/project-setup` deleted after confirming `chore/strict-typescript` contains its commits | — |
 | T006 source skeleton | `chore/strict-typescript` | `b60cc69 Add source directory skeleton` | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T007 environment validation | `chore/strict-typescript` | `Add environment configuration validation` (single commit) | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T007 environment validation | `chore/strict-typescript` | `f139489 Add environment configuration validation` | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T008 structured logging | `chore/strict-typescript` | `Add structured application logging` (single commit) | `src/shared/logging/{log-levels.ts,logger.ts,logger.test.ts}`, `src/bootstrap/config/app-config.ts`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -1197,3 +1319,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T005 completed: added Vitest with `test`/`test:watch`/`test:coverage`, a colocated first unit test, `tsconfig.build.json` to keep tests out of `dist/`, and the T005 record with headless and coverage evidence. |
 | 2026-12-04 | T006 completed: created the layer directories with boundary documentation (`src/README.md`, layer READMEs, `migrations/README.md`), deliberately without empty per-module placeholder trees, and recorded the directory policy. |
 | 2026-12-04 | T007 completed: added the Zod environment contract with camelCase frozen `AppConfig`, fail-fast `ConfigurationError`, `.env.example`, 12 unit tests, and the T007 record with fail-fast and example-file evidence. |
+| 2026-12-04 | T008 completed: added the shared Pino logger with JSON output, request/correlation child loggers, path-based redaction, 9 tests, and the T008 record including the typecheck-only defect that tests could not catch. |

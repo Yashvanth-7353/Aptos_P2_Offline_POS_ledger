@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { LOG_LEVELS, type LogLevel } from '../../shared/logging/log-levels.js';
+
 /**
  * Environment contract for every process role.
  *
@@ -13,7 +15,7 @@ const MIN_SECRET_LENGTH = 32;
 
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
 
   DATABASE_URL: z
     .string()
@@ -34,7 +36,7 @@ const environmentSchema = z.object({
   BATCH_MAX_BYTES: z.coerce.number().int().min(1_024).max(10_485_760).default(1_048_576),
 });
 
-export type LogLevel = z.infer<typeof environmentSchema>['LOG_LEVEL'];
+export type { LogLevel };
 export type NodeEnvironment = z.infer<typeof environmentSchema>['NODE_ENV'];
 
 /** Validated, immutable configuration passed to the composition root. */
