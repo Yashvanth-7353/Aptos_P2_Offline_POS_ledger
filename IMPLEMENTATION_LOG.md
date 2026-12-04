@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin) and T003 (strict TypeScript) are complete and verified.** The repository now has a compiling TypeScript project: `npm run typecheck` and `npm run build` both succeed on `src/shared/service-info.ts`, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, no worker, and no test framework.
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript) and T004 (formatting and linting) are complete and verified.** The repository has a compiling TypeScript project whose quality gates all pass: `npm run typecheck`, `npm run build`, `npm run lint`, and `npm run format:check` exit 0, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, no worker, and no test framework (T005).
 
 ---
 
@@ -36,10 +36,10 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003 |
-| Current task ID | None in progress. Next task is **T004** — Configure formatting and linting |
-| Remaining major tasks | T004–T104 (Phases 0–12 of `TODO.md`) |
-| Application run status | Not runnable as a service. The TypeScript project compiles (`npm run typecheck`, `npm run build`); no HTTP server, worker, or simulator exists. |
+| Completed TODO task IDs | T001, T002, T003, T004 |
+| Current task ID | None in progress. Next task is **T005** — Configure unit testing |
+| Remaining major tasks | T005–T104 (Phases 0–12 of `TODO.md`) |
+| Application run status | Not runnable as a service. Typecheck, build, lint and format checks all pass; no HTTP server, worker, or simulator exists. |
 | Test status | No test framework installed, zero tests defined, zero tests executed. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
 | Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
@@ -52,6 +52,7 @@
 3. **Node/npm runtime pin** (`.nvmrc`, `package.json`, `package-lock.json`) — records the supported Node 24 range, pins npm `12.0.2`, and commits a dependency graph that `npm ci` installs reproducibly. No dependencies or scripts are declared yet.
 4. **Private repository visibility** — confirmed by the owner; unauthenticated GitHub API access to the repository now returns `404`, the expected response for a private repository.
 5. **Strict TypeScript compilation contract** (`tsconfig.json`, `src/shared/service-info.ts`, `package.json` scripts) — strict flags enabled with no escape hatches, explicit `src`/`dist` layout, and an emitted ESM artifact verified to load under Node 24. No strict option is disabled.
+6. **Formatting and lint contract** (`eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`) — one Prettier style, type-aware ESLint rules (verified to reject `any` and unawaited promises), and LF line endings on every platform.
 
 No product feature exists yet.
 
@@ -69,7 +70,7 @@ Everything the product requires: POS terminal simulator with durable SQLite outb
 
 ### A.5 Current execution reality
 
-There is a working `typecheck` and `build`, but no dev server, no worker, no database, and no test command. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint` and `format`/`format:check` work. There is no dev server, no worker, no database, and no test command yet (T005). Section J lists exactly what can be executed today.
 
 ---
 
@@ -81,14 +82,18 @@ There is a working `typecheck` and `build`, but no dev server, no worker, no dat
 Aptos/P2
 ├── .git/                     (repository metadata)
 ├── .freebuff/                Desktop tooling marker (ignored, not committed)
+├── .gitattributes            LF line-ending normalisation — IMPLEMENTED
 ├── .gitignore                Ignore policy — IMPLEMENTED
 ├── .nvmrc                    Node 24 pin — IMPLEMENTED
+├── .prettierignore           Formatting exclusions — IMPLEMENTED
+├── .prettierrc.json          Prettier contract — IMPLEMENTED
 ├── CONVENTIONS.md            Project document
 ├── DECISIONS.md              Project document
 ├── IMPLEMENTATION_LOG.md     This file — IMPLEMENTED (living document)
 ├── PROJECT.md                Project document
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
+├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
@@ -453,6 +458,103 @@ No test framework exists until T005, so verification used a deliberate negative 
 - **No path aliases.** `NodeNext` resolves relative paths natively; aliases would require runtime resolution beyond `tsc` and complicate Docker builds for little gain at this size.
 - **Declarations and source maps enabled.** Financial and event code must be traceable, and a reviewer should be able to follow a stack trace to the original line.
 
+### C.4 T004 — Formatting and linting
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+One formatting style and one static-analysis gate over the whole repository, so review diffs contain logic rather than whitespace and conventions such as "no `any`" are enforced by tooling instead of memory.
+
+#### 2. Related Aptos requirement
+
+`CONVENTIONS.md` §5 requires Prettier as the only formatter, ESLint passing, and no globally disabled rules; §2 forbids `any`, `@ts-ignore`, and `var`. `STACK.md` §1.4 lists `eslint` + TypeScript ESLint and Prettier as required dependencies.
+
+#### 3. Engineering problem being solved
+
+Mixed formatting makes financial-code diffs hard to review, and rules like "integer money only" or "no `any`" are easy to violate accidentally. Type-aware lint rules catch a class of bugs a compiler alone does not: an unawaited promise inside a transaction path is exactly the sort of defect that would silently skip a commit or a compensating posting.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `eslint.config.js` | New. Flat config: `@eslint/js` recommended, `typescript-eslint` `recommendedTypeChecked`, `eslint-config-prettier` last. |
+| `.prettierrc.json` | New. Single quotes, semicolons, trailing commas, print width 100, `endOfLine: lf`. |
+| `.prettierignore` | New. Excludes `dist/`, `node_modules/`, `coverage/`, `package-lock.json`, `*.md`. |
+| `.gitattributes` | New. `* text=auto eol=lf`, so the LF contract survives Windows checkouts. |
+| `package.json` | Added `format`, `format:check`, `lint` scripts and exact devDependencies. |
+| `package-lock.json` | Regenerated with the lint/format toolchain. |
+
+#### 5. Responsibility of each file
+
+- `eslint.config.js` is the single lint contract. TypeScript files get type-aware rules via the project service; plain JS files (including the config itself) are linted without type information so `eslint .` never fails on a file outside `tsconfig.json`.
+- `.prettierrc.json` is the single formatting contract; no editor-specific config is committed.
+- `.gitattributes` makes `endOfLine: lf` enforceable, because Git on Windows otherwise checks files out as CRLF and `prettier --check` would fail for reasons unrelated to the code.
+- `package.json` scripts are thin wrappers so CI and Docker use the same commands a developer runs.
+
+#### 6. Complete execution flow
+
+1. `npm run format` rewrites files with Prettier, honouring `.prettierignore`.
+2. `npm run format:check` reports any file that differs and exits non-zero, without writing.
+3. `npm run lint` runs `eslint .`; the flat config ignores `dist/`, `node_modules/`, `coverage/`, applies JS recommendations everywhere, type-aware TS rules to `*.ts` via `parserOptions.projectService`, and disables type-aware rules for `*.js`.
+4. `eslint-config-prettier` is applied last so no stylistic ESLint rule contradicts Prettier.
+
+#### 7. Business rules and validation logic
+
+| Rule | Setting | Reason |
+|---|---|---|
+| `@typescript-eslint/no-explicit-any` | `error` | `CONVENTIONS.md` §2 requires `unknown` + validation |
+| `@typescript-eslint/consistent-type-imports` | `error` | `verbatimModuleSyntax` is on, so type-only imports must be explicit |
+| `tseslint.configs.recommendedTypeChecked` | enabled | Includes `no-floating-promises`, `no-misused-promises`, `await-thenable` — the failure modes that matter in transactional code |
+| Prettier `endOfLine` | `lf` | Consistent bytes across Windows/Linux and Docker |
+
+#### 8. Database operations
+
+None.
+
+#### 9. Transaction boundaries
+
+None.
+
+#### 10. Concurrency handling
+
+Not applicable. Lint and format runs are stateless and safe to run in parallel across a monorepo/CI matrix later.
+
+#### 11. Error handling and failure recovery
+
+The scripts exit non-zero on violations, so a future CI job or Docker build stage fails visibly. `format` is the recovery path for style failures; lint failures must be fixed in code, and any rule exception must be narrow and justified rather than a global disable (`CONVENTIONS.md` §5).
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| ESLint 10 with `typescript-eslint` 8.74 | Installed and verified working; `npm ls` shows one deduped `eslint@10.16.0` and no invalid peers |
+| `eslint.config.js` is not part of `tsconfig.json` | JS files are linted with type-aware rules disabled, so `eslint .` does not fail on the config itself |
+| Windows CRLF checkouts | `.gitattributes` forces LF; Prettier's `endOfLine: lf` then holds |
+| Large prose documents | `*.md` is excluded from Prettier; reformatting the project documents would create a huge, meaningless diff |
+| `package-lock.json` | Excluded; npm owns that layout |
+| `dist/` and `node_modules/` | Ignored in both ESLint and Prettier so generated content never fails a check |
+
+#### 13. APIs or interfaces involved
+
+None. The scripts are the interface used by developers and future CI.
+
+#### 14. Tests written and what they verify
+
+No test framework exists until T005. T004 was verified with a negative probe placed in `src/` and removed afterwards, proving the type-aware rules fire rather than merely being declared. Section G.6 records the commands and output.
+
+#### 15. Actual results
+
+`npm run lint` exit 0, `npm run format:check` exit 0 (`All matched files use Prettier code style!`), `npm run typecheck` exit 0, `npm run build` exit 0. The probe failed with `@typescript-eslint/no-explicit-any` and `@typescript-eslint/no-floating-promises`, exit 1, then lint returned to 0 after removal.
+
+#### 16. Architectural decisions and reasons
+
+- **Type-aware linting enabled** (`recommendedTypeChecked`, not just `recommended`): it is the only way to get `no-floating-promises`, which directly protects the transactional paths this project depends on. The cost is a slower lint run and a requirement that linted TS files belong to the project service.
+- **Flat config (`eslint.config.js`)** rather than `.eslintrc`: ESLint 9+ default, and it is plain ESM that can be reviewed like code.
+- **Exceptions handled by scope, not by disabling rules** (`files: ['**/*.js']` with type-checking off) — this satisfies `CONVENTIONS.md` §5 while keeping `eslint .` meaningful.
+- **`*.md` excluded from Prettier:** the project documents are long prose; formatting them would rewrite thousands of lines and obscure real changes.
+- **`.gitattributes` added with T004:** without it the LF formatting contract is not actually enforceable on this Windows development machine.
+
 ---
 
 ## D. Database implementation
@@ -599,6 +701,18 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 | 7 | Effective options are the intended ones | `npx tsc -p tsconfig.json --showConfig` | strict flags true, `rootDir ./src`, `outDir ./dist` | all present as configured; no strict option false | PASS |
 | 8 | Generated output stays out of Git | `git status --short` | `dist/`, `node_modules/` absent | only `package.json`, `package-lock.json`, `tsconfig.json`, `src/` listed | PASS |
 
+### G.6 T004 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Toolchain resolves | `npm ls eslint typescript-eslint prettier` | no invalid peer dependencies | one deduped `eslint@10.16.0`; no invalid peers reported | PASS |
+| 2 | `no-explicit-any` fires | probe file in `src/`, `npx eslint src/shared/__lint_probe.ts` | error | `1:22 error Unexpected any ... @typescript-eslint/no-explicit-any` | PASS |
+| 3 | Type-aware rule fires | same probe with an unawaited promise | error | `7:1 error Promises must be awaited ... @typescript-eslint/no-floating-promises`, exit 1 | PASS |
+| 4 | Probe removed, lint clean | `npm run lint` | exit 0 | exit 0 | PASS |
+| 5 | Formatting contract | `npm run format:check` | exit 0 | `All matched files use Prettier code style!`, exit 0 | PASS |
+| 6 | Earlier gates unaffected | `npm run typecheck`, `npm run build` | exit 0 | both exit 0 | PASS |
+| 7 | Only intended files changed | `git status --short` | config files + manifests | `.gitattributes`, `.prettierignore`, `.prettierrc.json`, `eslint.config.js`, `package.json`, `package-lock.json` | PASS |
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -613,7 +727,8 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T002 Node/npm pin | `chore/project-setup` | `Pin Node 24 and initialise npm` (see `git log --oneline -4`) | `.nvmrc`, `package.json`, `package-lock.json` | **No** — awaiting human review |
 | T001/T002 verification records | `chore/project-setup` | `9e1e20d Record T001 and T002 verification` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T003 strict TypeScript | `chore/strict-typescript` | `Configure strict TypeScript` (see `git log --oneline -3` on the branch) | `tsconfig.json`, `src/shared/service-info.ts`, `package.json`, `package-lock.json` | **No** — awaiting human review and the T001/T002 merge |
-| T003 verification records | `chore/strict-typescript` | the checkpoint containing this table (subject: `Record T003 verification`) | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T003 verification records | `chore/strict-typescript` | `097803c Record T003 verification` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T004 formatting and linting | `chore/strict-typescript` | `Add formatting and linting` (single commit carrying code, configs and records per the owner's request to limit commit count) | `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -640,7 +755,8 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | Item | Kind | Note |
 |---|---|---|
 | No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
-| Linting and test tooling absent | Gap | Arrives with T004 (ESLint/Prettier) and T005 (Vitest); only TypeScript and `@types/node` are installed so far |
+| Test tooling absent | Gap | Arrives with T005 (Vitest); linting and formatting are configured |
+| Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
 | No test runner, so T001 verification is shell-based | Debt | Acceptable for tooling tasks; T005 introduces automated checks |
 | `reports/` ignored wholesale | Design choice | T102 must place its committed acceptance report in a tracked path (`docs/`) |
@@ -689,6 +805,13 @@ npm run typecheck
 
 # compile to dist/ (ESM, declarations, source maps)
 npm run build
+
+# static analysis (type-aware for *.ts)
+npm run lint
+
+# formatting: rewrite, or verify without writing
+npm run format
+npm run format:check
 ```
 
 ### J.3 Not yet available
@@ -722,3 +845,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | Created. Recorded T001 ignore policy, verification results, the public-repository blocker, and the planned (not implemented) architecture for reference. |
 | 2026-12-04 | T001 privacy blocker resolved by the owner (repository private, `404` on unauthenticated API) and T001 accepted. Added the T002 record (Node 24 / npm pin, manifest, lockfile), its verification table, updated status, debt and execution instructions. |
 | 2026-12-04 | T003 completed: added the strict compiler contract, ESM decision, first source module, and the T003 record with probe-based evidence that `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are enforced. |
+| 2026-12-04 | T004 completed: added the Prettier and flat, type-aware ESLint contract, LF normalisation, the `format`/`format:check`/`lint` scripts, and the T004 record with probe-based evidence that `no-explicit-any` and `no-floating-promises` fire. |

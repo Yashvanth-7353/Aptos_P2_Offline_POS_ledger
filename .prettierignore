@@ -1,0 +1,10 @@
+# Generated or installed content
+dist/
+node_modules/
+coverage/
+
+# npm owns this file's layout
+package-lock.json
+
+# Project documentation is prose, not source; reformatting it would add noise
+*.md

@@ -10,11 +10,19 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "packageManager": "npm@12.0.2",
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "24.19.4",
-    "typescript": "5.9.3"
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
   }
 }
