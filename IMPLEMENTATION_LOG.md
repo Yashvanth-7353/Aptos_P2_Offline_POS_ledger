@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016) and idempotent batch ingestion (T017) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **203 tests pass**, including 59 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016) idempotent batch ingestion (T017) and the database-backed batch worker (T018) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **212 tests pass**, including 68 integration tests that ran against a real PostgreSQL server.
 
-The API is runnable locally and in Compose and accepts terminal batches. There is no worker and no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
+The API is runnable locally and in Compose and accepts terminal batches. The worker lifecycle is implemented and tested but no process role is selectable yet, because the business processor arrives with T019. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
 ---
 
@@ -35,12 +35,12 @@ The API is runnable locally and in Compose and accepts terminal batches. There i
 
 | Item | State |
 |---|---|
-| Current development phase | Phase 3 — Central API and durable ingestion |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017 |
-| Current task ID | None in progress. Next task is **T018** — Implement the background worker and atomic batch-processing lifecycle |
-| Remaining major tasks | T018–T032 (Phases 4–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. There is no worker and no runnable POS simulator process. 203 tests pass. |
-| Test status | Vitest; 203 tests in 24 files, all passing headlessly. 144 are unit tests, including 22 against throw-away SQLite files; 59 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion) that create and drop their own throw-away database. One race test runs two independent pools to model two API instances. No replay or failure-injection tests yet. |
+| Current development phase | Phase 4 — Central processing and sale/return/void accounting |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018 |
+| Current task ID | None in progress. Next task is **T019** — Implement sale processing, immutable journal postings and store-day projections |
+| Remaining major tasks | T019–T032 (Phases 4–10 of `TODO.md`) |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The batch worker runs in tests through its engine and composition root, but no worker process role is selectable until T019 supplies a business processor. There is no runnable POS simulator process. 212 tests pass. |
+| Test status | Vitest; 212 tests in 25 files, all passing headlessly. 144 are unit tests, including 22 against throw-away SQLite files; 68 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas and two workers. No replay or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -71,6 +71,8 @@ The API is runnable locally and in Compose and accepts terminal batches. There i
 
 21. **Idempotent batch ingestion** (`src/modules/ingestion/**`, `src/api/ingestion-routes.ts`) — validates the envelope, every event schema, event-count and canonical-byte bounds, and duplicate event IDs/terminal sequences before opening a connection; derives the store from the authenticated terminal; commits the batch, immutable events and `RECEIVED` processing states in one transaction; treats an identical retry as a duplicate and a changed payload under a used batch or event ID as a conflict; serves batch status counts and immutable event inspection scoped to the terminal's store. Verified with 29 tests (9 domain, 12 HTTP, 8 real-PostgreSQL) and an end-to-end HTTP run against a throw-away database.
 
+22. **Database-backed batch worker** (`src/workers/batch/**`, `src/bootstrap/worker.ts`) — claims one batch per transaction with `FOR UPDATE SKIP LOCKED`, loads its events, runs an injected processor inside the same transaction, persists event states and the final batch status, and commits all of it together. A processor failure rolls back the claim and every effect; a separate transaction records `FAILED_RETRYABLE` (or `FAILED_FINAL` at the attempt bound, or immediately for a permanent failure). Poll loops provide bounded concurrency, and `stop()` claims nothing new while waiting for the in-flight batch before closing the pool. Verified with 9 real-PostgreSQL tests; the business processor arrives with T019.
+
 No user-facing product feature exists yet.
 
 ### A.3 Partially implemented features
@@ -83,11 +85,11 @@ Every task that has been started (T001–T012) is complete; nothing is half-impl
 
 ### A.4 Not yet implemented
 
-Everything the product requires: idempotent domain processing (batch acceptance idempotency exists), the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
+Everything the product requires: the business batch processor for sales, returns, voids and postings (the worker lifecycle exists), idempotent domain processing (batch acceptance idempotency exists), the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, and `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints. There is no worker and no simulator process. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, and `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints. There is no selectable worker process role and no simulator process yet; the worker engine is exercised by its integration suite. Section J lists exactly what can be executed today.
 
 ---
 
@@ -136,12 +138,18 @@ Aptos/P2
 │   │   └── error-response.test.ts  7 mapping and non-leakage tests — IMPLEMENTED
 │   ├── bootstrap/
 │   │   ├── api.ts                   API composition root and graceful shutdown — IMPLEMENTED
+│   │   ├── worker.ts                Worker composition root, signals, pool lifecycle — IMPLEMENTED
 │   │   ├── database.ts              Configuration → one bounded pool, per process role — IMPLEMENTED
 │   │   ├── database.test.ts         5 tests for pool mapping and lifecycle — IMPLEMENTED
 │   │   ├── migrate.ts               Migration CLI entry point (`npm run db:migrate`) — IMPLEMENTED
 │   │   └── config/
 │   │       ├── app-config.ts        Environment schema + fail-fast loader — IMPLEMENTED
 │   │       └── app-config.test.ts   13 unit tests for the environment contract — IMPLEMENTED
+│   ├── workers/
+│   │   └── batch/
+│   │       ├── batch-processor.ts              Processor port, claimed batch/event types — IMPLEMENTED
+│   │       ├── batch-worker.ts                 Claim, transaction, retry, shutdown — IMPLEMENTED
+│   │       └── batch-worker.integration.test.ts  9 real-PostgreSQL tests — IMPLEMENTED
 │   ├── modules/
 │   │   ├── ingestion/
 │   │   │   ├── README.md                       Module boundary and acceptance rules — IMPLEMENTED
@@ -1790,6 +1798,52 @@ Every event is inserted with `ON CONFLICT (event_id) DO NOTHING`; when the row e
 
 ---
 
+### C.18 T018 — Database-backed batch worker
+
+**Status:** IMPLEMENTED and verified. The business processor is T019; no worker process role is selectable yet.
+
+#### 1. Feature name and purpose
+
+The lifecycle that turns an accepted batch into a finished one: claim safely under concurrency, run one bounded unit of work in a transaction, persist the outcome with the batch status, retry a failed batch, and shut down without abandoning an in-flight batch.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §2.1 (worker role, safe claiming), §5.2 (batch and processing states), §9.3 invariants 1, 3 and 14, ADR-013 (database-backed workers, short transactions, bounded batches), and `TODO.md` T018.
+
+#### 3. Engineering problem being solved
+
+Two workers polling the same table must not process one batch twice, a crash mid-batch must not leave half its effects, and a retry must not require a broker. Row locks with `SKIP LOCKED`, one transaction per batch and a separate failure record solve all three in PostgreSQL.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/workers/batch/batch-processor.ts` | Processor port, claimed batch/event types, `PermanentProcessingFailure` |
+| `src/workers/batch/batch-worker.ts` | Claim query, transaction scope, status derivation, failure recording, poll loops, `stop()` |
+| `src/workers/batch/batch-worker.integration.test.ts` | 9 real-PostgreSQL tests |
+| `src/bootstrap/worker.ts` | Composition root: config, pool, run loop, SIGTERM/SIGINT shutdown |
+
+#### 5. Contracts
+
+Claim: `SELECT … WHERE status IN ('ACCEPTED','FAILED_RETRYABLE') ORDER BY received_at FOR UPDATE SKIP LOCKED LIMIT 1` followed by an `UPDATE` to `PROCESSING` that increments `attempt_count`. The lock exists only inside the processing transaction, so no idle claim can block another worker.
+
+Every event state update and the final batch status commit with the processor's writes. The final status is `COMPLETED_WITH_PENDING` when any event remains `RECEIVED`, `PENDING_DEPENDENCY`, `PENDING_LEASE_RECONCILIATION` or `PROCESSING`, otherwise `COMPLETED`.
+
+On a processor failure the whole transaction rolls back, including the claim. A second transaction records the failed attempt as `FAILED_RETRYABLE`, or `FAILED_FINAL` when the attempt bound is reached or the processor threw `PermanentProcessingFailure`. Because a rollback restores the previous status, the failure record accepts both `ACCEPTED` and `FAILED_RETRYABLE`.
+
+`stop()` sets a flag, lets the in-flight transaction finish, and resolves after every poll loop exits. Run loops never die on a database error: the claim rolled back, so the batch stays claimable and the loop retries after the poll interval.
+
+#### 6. Actual results
+
+- `npx vitest run src/workers` → `Test Files 1 passed (1)`, `Tests 9 passed (9)`; `npm test` → 212 passed in 25 files.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| A retry at the attempt bound returned `IDLE` instead of `FAILED_FINAL` | The failure record only matched `ACCEPTED`, but the rollback restores `FAILED_RETRYABLE`, so the second failure recorded nothing | The failure `UPDATE` matches both claimable states |
+| Lint: unused `ClaimedBatch` import | The processor callback takes the port's own type | Import removed |
+
+---
+
 ### D.1 Current state
 
 PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
@@ -2356,6 +2410,25 @@ No test was skipped: the authentication suite created a scratch database and the
 
 No test was skipped: the ingestion suite created a scratch database, and the HTTP checks ran against a separate throw-away database that was dropped afterwards.
 
+### G.20 T018 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Test | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Claim, apply and complete atomically | integration | `COMPLETED`, 2 applied, attempt 1 | exactly that; `completed_at` set | PASS |
+| 2 | Unsettled events keep the batch pending | integration | `COMPLETED_WITH_PENDING` | status and counts agree | PASS |
+| 3 | Forced failure leaves no effect | integration (processor writes then throws) | event still `RECEIVED` | no `APPLIED` survived; batch `FAILED_RETRYABLE` | PASS |
+| 4 | Another worker retries the failed batch | integration | second attempt succeeds | `COMPLETED` with 2 attempts; events applied | PASS |
+| 5 | Attempt bound | integration with `maxAttempts: 2` | retry then final | `FAILED_FINAL` at attempt 2; no further claim | PASS |
+| 6 | Permanent failure | integration | immediate final | `FAILED_FINAL`, attempt 1, event untouched | PASS |
+| 7 | Two workers, one batch | integration (two pools) | one completes, one idle | exactly that; attempt count 1 | PASS |
+| 8 | Two workers, two batches | integration (two pools) | no overlap | two distinct batch IDs completed | PASS |
+| 9 | Shutdown | integration | no new claim, in-flight finishes | one completed, two left `ACCEPTED`, loops exited | PASS |
+| 10 | Composition root | integration through `startWorker` | processes then closes | batch completed; `stop()` idempotent; pool closed | PASS |
+| 11 | Full suite | `npm test` | all pass | `Test Files 25 passed (25)`, `Tests 212 passed (212)` | PASS |
+| 12 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: every worker test ran against a scratch PostgreSQL database and used real row locks.
+
 ---
 
 ## H. Git development history
@@ -2384,6 +2457,7 @@ No test was skipped: the ingestion suite created a scratch database, and the HTT
 | T015 offline batch upload | `chore/strict-typescript` | `Add simulator offline batch upload` (single commit, also carries the T014 tightening) | `src/modules/simulator/{application,domain}/**`, `src/modules/simulator/infrastructure/{local-event-store.ts,local-event-store.test.ts,local-migrations.ts,local-outbox-repository.ts}`, `src/modules/simulator/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T016 Fastify API and authentication | `chore/strict-typescript` | `Add Fastify API and terminal authentication` (single commit) | `src/api/{app.ts,app.test.ts,terminal-auth.ts,terminal-auth.test.ts,terminal-authenticator.ts,terminal-authenticator.integration.test.ts}`, `src/bootstrap/api.ts`, `src/main.ts`, `Dockerfile`, `.dockerignore`, `compose.yaml`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T017 idempotent batch ingestion | `chore/strict-typescript` | `Add idempotent batch ingestion API` (single commit) | `src/modules/ingestion/**`, `src/api/{ingestion-routes.ts,ingestion-routes.test.ts,app.ts,app.test.ts,terminal-auth.test.ts}`, `src/bootstrap/api.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T018 batch worker lifecycle | `chore/strict-typescript` | `Add database-backed batch worker` (single commit) | `src/workers/batch/**`, `src/bootstrap/worker.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -2410,7 +2484,7 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | Item | Kind | Note |
 |---|---|---|
 | Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
-| Pool and migration code is exercised by tests, the migration CLI and the API process | Expected | The API creates, health-checks and closes its own pool; a long-running worker is T018 |
+| Worker process role is not selectable yet | Expected | The engine and composition root are tested with injected processors; T019 supplies the business processor and wiring |
 
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |
@@ -2558,5 +2632,6 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
 | 2026-12-04 | T014 completed: added the simulator's terminal-local SQLite store (four versioned migrations, WAL/foreign-key/FULL-sync settings, a newer-schema guard, and the atomic local transaction + sequence + outbox write with retry identity); 9 tests. Fixed a real handle leak on a refused migration and an offset-sensitive lease check. Documented the local schema and its invariants in D.10, and recorded that the shared layer now has concrete primitives in `src/README.md`. |
 | 2026-12-04 | T014 tightened and T015 completed: a retry from another terminal or store is now rejected, and the lease expiry check rejects malformed timestamps that made `julianday` NULL. Added the offline uploader: online/offline mode, a batch identity and canonical payload hash persisted before the first send, event/byte bounds, bounded jittered backoff, and acknowledgement only after the transport confirmed durable acceptance; 12 new tests. Documented C.15, G.17 and the uploader contracts, and amended the D.10 lease row. |
+| 2026-12-04 | T018 completed: added the batch worker — `SKIP LOCKED` claiming, transaction-scoped processing, derived completion status, separate failure recording with an attempt bound and permanent failures, bounded poll loops, stop-and-drain shutdown, and a composition root with signal handling; 9 real-PostgreSQL tests. Documented C.18, G.20 and the remaining gap (T019 processor). |
 | 2026-12-04 | T017 completed: added the ingestion module and its three routes — validation before persistence, canonical server-side payload hash, atomic batch/event/state insertion, retry and conflict identity rules, store-scoped status and inspection — with 29 tests and an end-to-end HTTP verification against a throw-away database. Documented C.17, E.1, G.19 and the run commands. |
 | 2026-12-04 | T016 completed: added the Fastify app with request IDs, liveness/readiness and one error mapping; bearer authentication against `terminals.token_hash` with active-terminal/store checks and a path-store match; the `api` role entry point and graceful shutdown; and the Compose API image. 17 new tests. Fixed a Fastify 5 hook hang, an image build failure caused by native addon compilation, and two type/lint mismatches. Documented C.16, E.1, G.18 and the run commands. |

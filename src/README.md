@@ -9,7 +9,7 @@ src/
 ├── shared/        cross-cutting primitives with no business module ownership
 ├── modules/       business modules; each owns its own domain/application/infrastructure/api layers
 ├── api/           HTTP adapter: Fastify instance, health and ingestion routes, terminal authentication, error mapping
-├── workers/       background process entry points (batch processor, day close, rebuild)
+├── workers/       background process engines (batch claiming/processing; day close and rebuild later)
 └── main.ts        process entry point: selects a role and delegates to bootstrap
 ```
 
@@ -21,6 +21,7 @@ src/
 | `modules/<name>/application` | its domain, port interfaces it declares | concrete repositories, `pg`, Fastify |
 | `modules/<name>/infrastructure` | `pg`, `better-sqlite3`, crypto, system clock; implements ports | Fastify controllers, HTTP request objects |
 | `modules/<name>/api` | its application use cases | SQL, other modules' repositories |
+| `workers` | shared pool/logging, processor ports | Fastify, business rules |
 | `bootstrap` | everything, for wiring only | business rules |
 | `api` | application use cases + typed errors | domain persistence details |
 
@@ -56,6 +57,8 @@ Modules are created with their first real implementation, not in advance. Planne
 `STACK.md` §3 and `TODO.md`: `stores`, `terminals`, `ingestion`, `events`, `sales`, `returns`,
 `voids`, `business-days`, `accounting`, `gift-cards`, `loyalty`, `projections`, `reconciliation`,
 `simulator`.
+
+`workers/batch/` owns the batch lifecycle: `SKIP LOCKED` claiming, the processing transaction, event-state and batch-status writes, failure recording and the poll loop. The business effect is an injected `BatchProcessor`; the sale/return/void processor and the selectable worker role arrive with T019.
 
 `ingestion` owns batch acceptance: request validation, the canonical payload hash, atomic
 persistence of the batch, events and initial processing state, retry/conflict identity, and the
