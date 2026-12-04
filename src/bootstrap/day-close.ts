@@ -3,6 +3,9 @@ import type { Logger } from 'pino';
 import { createLogger } from '../shared/logging/logger.js';
 import { BusinessDayCloseWorker } from '../modules/business-days/infrastructure/business-day-close-worker.js';
 import { PostgresBusinessDayCloser } from '../modules/business-days/infrastructure/postgres-business-day-closer.js';
+import { SalesBatchProcessor } from '../modules/sales/infrastructure/sales-batch-processor.js';
+import { BatchWorkerBacklogDrainer } from '../workers/batch/backlog-drainer.js';
+import { BatchWorker } from '../workers/batch/batch-worker.js';
 import { loadConfig, type AppConfig } from './config/app-config.js';
 import { openDatabase } from './database.js';
 
@@ -33,7 +36,12 @@ export function startDayClose(options: DayCloseStartOptions = {}): DayCloseHandl
   const logger =
     options.logger ?? createLogger({ level: config.logLevel, environment: config.nodeEnv });
   const database = openDatabase(config, logger, 'day-close');
-  const closer = new PostgresBusinessDayCloser(database);
+  // The close drains the store's backlog before it seals, and it needs the wait-claim path, so it
+  // reuses the batch worker rather than opening a second implementation of batch processing.
+  const drainer = new BatchWorkerBacklogDrainer(
+    new BatchWorker({ database, processor: new SalesBatchProcessor(), logger }),
+  );
+  const closer = new PostgresBusinessDayCloser(database, drainer);
   const worker = new BusinessDayCloseWorker({
     closer,
     logger,

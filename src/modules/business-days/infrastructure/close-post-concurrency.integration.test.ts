@@ -17,16 +17,18 @@ import {
 import { PostgresIngestionRepository } from '../../ingestion/infrastructure/postgres-ingestion-repository.js';
 import type { AcceptBatchCommand } from '../../ingestion/application/ingestion-repository.js';
 import type { ClaimedEvent } from '../../../workers/batch/batch-processor.js';
+import { BatchWorker } from '../../../workers/batch/batch-worker.js';
+import { BatchWorkerBacklogDrainer } from '../../../workers/batch/backlog-drainer.js';
 import { SalesBatchProcessor } from '../../sales/infrastructure/sales-batch-processor.js';
 import { PostgresBusinessDayCloser } from './postgres-business-day-closer.js';
 
 /**
- * Close-versus-posting concurrency against real PostgreSQL (T021).
+ * Close-versus-posting concurrency against real PostgreSQL (T021, ADR-022).
  *
- * Two pools model two application replicas. The tests force both interleavings with a barrier
- * instead of relying on timing luck: either the posting commits first and the close includes it,
- * or the close commits first and the posting becomes an adjustment in the next open day. A final
- * racing test asserts the same invariant without a barrier, repeatedly.
+ * Two pools model two application replicas. The tests force the interleavings with a barrier
+ * instead of relying on timing luck: a posting that commits first is waited for and included, a
+ * batch another worker already claimed is waited for rather than skipped, and a final racing test
+ * asserts without a barrier that a drained event lands exactly once inside the closed day.
  *
  * The required invariant is that an event is either inside the close or posted as a later
  * adjustment: never lost, never double-posted, never written into an already closed day.
@@ -173,8 +175,8 @@ describeWithDatabase('close and posting concurrency', () => {
     );
 
     ingestion = new PostgresIngestionRepository(database);
-    closer = new PostgresBusinessDayCloser(database);
-    replicaCloser = new PostgresBusinessDayCloser(replica);
+    closer = createCloser(database);
+    replicaCloser = createCloser(replica);
   });
 
   afterAll(async () => {
@@ -191,6 +193,22 @@ describeWithDatabase('close and posting concurrency', () => {
                 projection_partition_offsets, business_day_close_records, business_days CASCADE`,
     );
   });
+
+  /** The close drains through the same batch worker the worker role runs (ADR-022). */
+  function createCloser(target: Database): PostgresBusinessDayCloser {
+    return new PostgresBusinessDayCloser(
+      target,
+      new BatchWorkerBacklogDrainer(
+        new BatchWorker({
+          database: target,
+          processor,
+          logger,
+          pollIntervalMs: 5,
+          sleep: () => Promise.resolve(),
+        }),
+      ),
+    );
+  }
 
   async function accept(events: readonly PosEvent[]): Promise<AcceptBatchCommand> {
     const batchId = randomUUID();
@@ -231,6 +249,14 @@ describeWithDatabase('close and posting concurrency', () => {
 
       return result;
     });
+  }
+
+  async function batchStatus(batchId: string): Promise<string | undefined> {
+    const result = await database.pool.query<{ status: string }>(
+      `SELECT status FROM ingestion_batches WHERE batch_id = $1`,
+      [batchId],
+    );
+    return result.rows[0]?.status;
   }
 
   async function postingFor(eventId: string) {
@@ -305,49 +331,59 @@ describeWithDatabase('close and posting concurrency', () => {
     expect(await dayRow('2026-12-04')).toEqual({ status: 'CLOSED' });
   });
 
-  it('posts a later adjustment when the close committed before the posting', async () => {
-    const sale = saleEvent({ sequence: nextSequence(), saleReference: 'SALE-CLOSE-FIRST' });
+  it('waits for a batch another worker already claimed, then includes its event', async () => {
+    const sale = saleEvent({ sequence: nextSequence(), saleReference: 'SALE-IN-FLIGHT' });
     const command = await accept([sale]);
 
     const entered = deferred<void>();
     const gate = deferred<void>();
-    const close = database.withTransaction(async (client) => {
-      const outcome = await closer.closeInTransaction(client, {
-        storeId: STORE_ID,
-        businessDay: '2026-12-04',
-        now: new Date('2026-12-05T07:00:00Z'),
-      });
+
+    // Another worker's claim on the batch row, not yet committed.
+    const holder = database.withTransaction(async (client) => {
+      await client.query(`SELECT 1 FROM ingestion_batches WHERE batch_id = $1 FOR UPDATE`, [
+        command.batchId,
+      ]);
       entered.resolve();
       await gate.promise;
-      return outcome;
     });
 
     await entered.promise;
 
-    // The close holds the day lock but has not committed; the posting must wait.
-    const posting = processInTransaction(replica, command);
-    expect(await settleWithin(posting, 300)).toBe('blocked');
+    // The close must not skip the claimed batch: it has to know the outcome before it seals.
+    const closePromise = replicaCloser.close({
+      storeId: STORE_ID,
+      businessDay: '2026-12-04',
+      now: new Date('2026-12-05T07:00:00Z'),
+    });
+    expect(await settleWithin(closePromise, 300)).toBe('blocked');
 
     gate.resolve();
-    const closed = await close;
-    await posting;
+    await holder;
+
+    const closed = await closePromise;
 
     expect(closed.alreadyClosed).toBe(false);
-    expect(closed.totals).toEqual([]);
-    expect(await postingFor(sale.eventId)).toEqual([
-      { posting_type: 'LATE_ADJUSTMENT', posting_business_day: '2026-12-05' },
+    expect(closed.undrainedBatchCount).toBe(0);
+    expect(closed.totals).toEqual([
+      {
+        currencyCode: 'USD',
+        salesMinor: '1250',
+        returnsMinor: '0',
+        voidsMinor: '0',
+        adjustmentsMinor: '0',
+        netSalesMinor: '1250',
+      },
     ]);
-    expect(await totalsFor('2026-12-04')).toBeUndefined();
-    expect(await totalsFor('2026-12-05')).toEqual({
-      sales_minor: '0',
-      adjustments_minor: '1250',
-    });
+    expect(await postingFor(sale.eventId)).toEqual([
+      { posting_type: 'SALE', posting_business_day: '2026-12-04' },
+    ]);
+    expect(await batchStatus(command.batchId)).toBe('COMPLETED');
     expect(await dayRow('2026-12-04')).toEqual({ status: 'CLOSED' });
   });
 
   it('never loses or double-posts an event that races a close, repeatedly', async () => {
-    // Even days only: a race that loses posts its adjustment on the following day, so an odd
-    // day is never a day this loop also closes, and each iteration starts with a clean day.
+    // Each iteration closes one day whose only batch is the racing sale; the other days in the
+    // loop are never closed, so every iteration starts from a clean pair of days.
     for (const day of [4, 6, 8]) {
       const businessDay = `2026-12-0${day}`;
 
@@ -359,43 +395,34 @@ describeWithDatabase('close and posting concurrency', () => {
       const command = await accept([sale]);
 
       const [closed] = await Promise.all([
-        replicaCloser.close({
+        closer.close({
           storeId: STORE_ID,
           businessDay,
           now: new Date(`2026-12-0${day + 1}T07:00:00Z`),
         }),
-        processInTransaction(database, command),
+        processInTransaction(replica, command),
       ]);
 
-      const postings = await postingFor(sale.eventId);
-      expect(postings).toHaveLength(1);
-
-      const posting = postings[0];
-      expect(posting).toBeDefined();
-
-      if (posting?.posting_business_day === businessDay) {
-        // Inside the close: the report must include the amount.
-        expect(posting.posting_type).toBe('SALE');
-        expect(closed.totals).toEqual([
-          {
-            currencyCode: 'USD',
-            salesMinor: '1250',
-            returnsMinor: '0',
-            voidsMinor: '0',
-            adjustmentsMinor: '0',
-            netSalesMinor: '1250',
-          },
-        ]);
-      } else {
-        // After the close: an adjustment in a later day, and the closed report stays empty.
-        expect(posting?.posting_type).toBe('LATE_ADJUSTMENT');
-        expect((posting?.posting_business_day ?? '') > businessDay).toBe(true);
-        expect(closed.totals).toEqual([]);
-        expect(await totalsFor(businessDay)).toBeUndefined();
-        expect((await totalsFor(posting?.posting_business_day ?? ''))?.adjustments_minor).toBe(
-          '1250',
-        );
-      }
+      // The batch was received before the cutoff, so whichever transaction posts it, it belongs to
+      // the day being closed (ADR-022); the loser of the race replays idempotently.
+      expect(await postingFor(sale.eventId)).toEqual([
+        { posting_type: 'SALE', posting_business_day: businessDay },
+      ]);
+      expect(closed.totals).toEqual([
+        {
+          currencyCode: 'USD',
+          salesMinor: '1250',
+          returnsMinor: '0',
+          voidsMinor: '0',
+          adjustmentsMinor: '0',
+          netSalesMinor: '1250',
+        },
+      ]);
+      expect(await totalsFor(businessDay)).toEqual({
+        sales_minor: '1250',
+        adjustments_minor: '0',
+      });
+      expect(await batchStatus(command.batchId)).toBe('COMPLETED');
     }
   });
 });

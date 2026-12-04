@@ -17,18 +17,21 @@ import {
 import { PostgresIngestionRepository } from '../../ingestion/infrastructure/postgres-ingestion-repository.js';
 import type { AcceptBatchCommand } from '../../ingestion/application/ingestion-repository.js';
 import { BatchWorker } from '../../../workers/batch/batch-worker.js';
+import { BatchWorkerBacklogDrainer } from '../../../workers/batch/backlog-drainer.js';
 import { SalesBatchProcessor } from '../../sales/infrastructure/sales-batch-processor.js';
 import { PostgresBusinessDayCloser } from './postgres-business-day-closer.js';
+import { BacklogNotDrainedError } from './business-day-ledger.js';
 import { BusinessDayCloseWorker } from './business-day-close-worker.js';
 
 /**
  * Business-day close and late adjustments through the real worker and PostgreSQL (T021).
  *
  * Proven here: the 02:00 half-open boundary in two store zones (including a non-integral offset),
- * a late sale and a late return posting to the next open day while the closed day's record and
- * totals stay byte-identical, idempotent and concurrent closes, a failed close leaving the day
- * OPEN, unresolved dependencies counted at close and settled later as adjustments, and the
- * scheduled worker closing only days whose window has ended.
+ * the close draining a batch the store delivered before the cutoff into its own day (ADR-022), a
+ * delay to a day that is not drained at all being refused, a late sale and a late return posting to
+ * the next open day while the closed day's record and totals stay byte-identical, idempotent and
+ * concurrent closes, a failed close leaving the day OPEN, unresolved dependencies counted at close
+ * and settled later as adjustments, and the scheduled worker closing only days whose window ended.
  */
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
@@ -151,7 +154,7 @@ describeWithDatabase('business-day close', () => {
     );
 
     ingestion = new PostgresIngestionRepository(database);
-    closer = new PostgresBusinessDayCloser(database);
+    closer = createCloser(database);
   });
 
   afterAll(async () => {
@@ -167,6 +170,22 @@ describeWithDatabase('business-day close', () => {
                 projection_partition_offsets, business_day_close_records, business_days CASCADE`,
     );
   });
+
+  /** The close drains through the same batch worker the worker role runs (ADR-022). */
+  function createCloser(target: Database): PostgresBusinessDayCloser {
+    return new PostgresBusinessDayCloser(
+      target,
+      new BatchWorkerBacklogDrainer(
+        new BatchWorker({
+          database: target,
+          processor: new SalesBatchProcessor(),
+          logger,
+          pollIntervalMs: 5,
+          sleep: () => Promise.resolve(),
+        }),
+      ),
+    );
+  }
 
   function worker(): BatchWorker {
     return new BatchWorker({
@@ -209,6 +228,14 @@ describeWithDatabase('business-day close', () => {
       [eventId],
     );
     return result.rows[0];
+  }
+
+  async function batchStatus(batchId: string): Promise<string | undefined> {
+    const result = await database.pool.query<{ status: string }>(
+      `SELECT status FROM ingestion_batches WHERE batch_id = $1`,
+      [batchId],
+    );
+    return result.rows[0]?.status;
   }
 
   async function postingsFor(eventId: string) {
@@ -509,6 +536,94 @@ describeWithDatabase('business-day close', () => {
         net_sales_minor: '1250',
       },
     ]);
+  });
+
+  it('drains a batch received before the cutoff into the day instead of posting an adjustment', async () => {
+    const sale = saleEvent({
+      sequence: nextSequence(),
+      saleReference: 'SALE-BACKLOG',
+      amountMinor: '1250',
+      occurredAt: '2026-12-04T14:58:00Z',
+    });
+    const command = await accept([sale]);
+
+    // The store delivered the batch and the API accepted it, but no worker has run yet. Real time
+    // is still inside the 2026-12-05T07:00:00Z window end, so it was received before the cutoff.
+    expect(await batchStatus(command.batchId)).toBe('ACCEPTED');
+    expect(await postingsFor(sale.eventId)).toEqual([]);
+
+    const closed = await closer.close({
+      storeId: STORE_ID,
+      businessDay: '2026-12-04',
+      now: new Date('2026-12-05T07:00:00Z'),
+    });
+
+    // The close processed the backlog, so the sale is in its own day, not in an adjustment.
+    expect(closed.alreadyClosed).toBe(false);
+    expect(closed.undrainedBatchCount).toBe(0);
+    expect(closed.totals).toEqual([
+      {
+        currencyCode: 'USD',
+        salesMinor: '1250',
+        returnsMinor: '0',
+        voidsMinor: '0',
+        adjustmentsMinor: '0',
+        netSalesMinor: '1250',
+      },
+    ]);
+    expect(await postingsFor(sale.eventId)).toMatchObject([
+      {
+        posting_type: 'SALE',
+        signed_amount_minor: '1250',
+        original_business_day: '2026-12-04',
+        posting_business_day: '2026-12-04',
+      },
+    ]);
+    expect(await eventState(sale.eventId)).toEqual({
+      status: 'APPLIED',
+      reason_code: null,
+      posting_business_day: '2026-12-04',
+    });
+    expect(await batchStatus(command.batchId)).toBe('COMPLETED');
+
+    // Nothing leaked into the next day as an adjustment.
+    expect(await totalsFor(STORE_ID, '2026-12-05')).toEqual([]);
+    expect((await closeRecord(STORE_ID, '2026-12-04'))?.totals_snapshot).toMatchObject({
+      undrainedBatches: 0,
+    });
+  });
+
+  it('refuses to seal a day while a batch received before the cutoff is unprocessed', async () => {
+    const sale = saleEvent({ sequence: nextSequence(), saleReference: 'SALE-UNDRAINED' });
+    await accept([sale]);
+
+    // A caller that seals directly gets the refusal: the day must not be published over a batch
+    // whose events belong to it.
+    await expect(
+      database.withTransaction((client) =>
+        closer.closeInTransaction(client, {
+          storeId: STORE_ID,
+          businessDay: '2026-12-04',
+          now: new Date('2026-12-05T07:00:00Z'),
+        }),
+      ),
+    ).rejects.toThrow(BacklogNotDrainedError);
+
+    // Nothing was written: no day row, no record, no posting, no totals.
+    expect(await dayRow(STORE_ID, '2026-12-04')).toBeUndefined();
+    expect(await closeRecord(STORE_ID, '2026-12-04')).toBeUndefined();
+    expect(await postingsFor(sale.eventId)).toEqual([]);
+    expect(await totalsFor(STORE_ID, '2026-12-04')).toEqual([]);
+
+    // The draining close still seals it, with the event in its own day.
+    const closed = await closer.close({
+      storeId: STORE_ID,
+      businessDay: '2026-12-04',
+      now: new Date('2026-12-05T07:00:00Z'),
+    });
+
+    expect(closed.totals[0]?.salesMinor).toBe('1250');
+    expect(await dayRow(STORE_ID, '2026-12-04')).toMatchObject({ status: 'CLOSED' });
   });
 
   it('repeating a close returns the stored record and writes nothing', async () => {

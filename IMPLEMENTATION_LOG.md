@@ -75,7 +75,7 @@ Three process roles run: the API accepts terminal batches, the worker settles sa
 
 23. **Sale processing, postings and store-day projection** (`src/modules/sales/**`, `src/harness/verification/totals-oracle.ts`, migration `20261204150000`) — validates the stored sale payload against its header amount, creates the sale and line aggregates idempotently, computes the store-local business day, appends one signed `SALE` posting per sale with a committed per-store sequence, and updates the active store-day totals generation in the same transaction. A database trigger rejects every `UPDATE` or `DELETE` on `financial_postings`. The independent oracle recomputes expected totals from scenario inputs. Verified with 15 tests plus an end-to-end run of the real `worker` role.
 24. **Return and void corrections** (`src/modules/sales/**`, migration `20261204160000`) — a return writes a compensating `RETURN` posting and moves the projection's returns bucket, capping both per-line and aggregate returned amounts; a void writes a `VOID_REVERSAL` posting for the unreturned remainder and marks the sale `VOIDED`. A correction that arrives before its sale is parked in `event_dependencies` as `PENDING_DEPENDENCY`; posting the sale settles its unresolved dependants in occurrence order in the same transaction, so a void-before-sale leaves a visible sale and reversal and a net of zero. Over-returns, second voids and voids after a partial return never post; the last is quarantined. `v_operational_exceptions` lists unresolved dependencies with their age and quarantined events. Verified with 15 new tests (6 unit, 9 PostgreSQL integration).
-25. **Business-day posting, closing and late adjustments** (`src/modules/business-days/**`, `src/modules/stores/infrastructure/store-clock.ts`, `src/shared/time/business-day.ts`, `src/modules/sales/infrastructure/**`, migration `20261204170000`) — every posting and every close takes the same per-store ledger lock and then the `business_days` row, so they are totally ordered for one store. An effect whose original day is still `OPEN` posts there; a `CLOSED` day sends it to the first day after it that is not closed as `LATE_ADJUSTMENT`/`ADJUSTMENTS`, keeping `original_business_day` and, for corrections, `reference_posting_id`. The close is one transaction (`OPEN -> CLOSING -> CLOSED`) that snapshots totals from `financial_postings`, counts unresolved dependencies and undrained batches, and writes an append-only close record with a canonical SHA-256. Repeating or racing a close returns the stored record. `CLOSED` days and close records reject `UPDATE`/`DELETE` in the database. Verified with 23 new tests (10 unit, 13 PostgreSQL), including both close/post lock orders.
+25. **Business-day posting, closing and late adjustments** (`src/modules/business-days/**`, `src/modules/stores/infrastructure/store-clock.ts`, `src/shared/time/business-day.ts`, `src/modules/sales/infrastructure/**`, migration `20261204170000`) — every posting and every close takes the same per-store ledger lock and then the `business_days` row, so they are totally ordered for one store. An effect whose original day is still `OPEN` posts there; a `CLOSED` day sends it to the first day after it that is not closed as `LATE_ADJUSTMENT`/`ADJUSTMENTS`, keeping `original_business_day` and, for corrections, `reference_posting_id`. A close first drains the store's accepted backlog through the batch worker and then seals: one transaction (`OPEN -> CLOSING -> CLOSED`) that snapshots totals from `financial_postings`, counts unresolved dependencies, and writes an append-only close record with a canonical SHA-256; the seal refuses a day whose backlog is not empty (ADR-022). Repeating or racing a close returns the stored record. `CLOSED` days and close records reject `UPDATE`/`DELETE` in the database. Verified with 25 new tests (10 unit, 15 PostgreSQL), including both close/post lock orders, a backlogged batch, and waiting for an in-flight claim.
 
 No user-facing product feature exists yet.
 
@@ -1977,7 +1977,9 @@ Closing and posting race. If a close reads totals while a posting is still writi
 | `src/modules/business-days/domain/business-day-status.ts` | `OPEN -> CLOSING -> CLOSED` guard, bucket folding, canonical close snapshot and hash |
 | `src/modules/business-days/infrastructure/business-day-ledger.ts` | Store ledger lock, lazy day creation, posting-day walk, closed-day snapshot, due-day query |
 | `src/modules/business-days/application/business-day-closer.ts` | Close use-case port and result types |
-| `src/modules/business-days/infrastructure/postgres-business-day-closer.ts` | One bounded transaction per close; `closeInTransaction` for a caller-owned transaction |
+| `src/modules/business-days/infrastructure/postgres-business-day-closer.ts` | Drain then seal; one bounded transaction for the seal; `closeInTransaction` for a caller-owned transaction |
+| `src/workers/batch/backlog-drainer.ts` | Adapts `BatchWorker` into the close's drain port (store + cutoff filter, wait-claim) |
+| `src/workers/batch/batch-worker.ts` | `processNextBatch(options)` gained an optional store/cutoff filter and `lockMode: 'skip' \| 'wait'` |
 | `src/modules/business-days/infrastructure/business-day-close-worker.ts` | Bounded poll loop; one transaction per day; failures logged and retried |
 | `src/bootstrap/day-close.ts`, `src/main.ts`, `src/bootstrap/database.ts` | The `day-close` process role and its pool label |
 | `src/modules/stores/infrastructure/store-clock.ts` | The one store zone/cutoff read port, now shared by sales and business-days |
@@ -1985,17 +1987,19 @@ Closing and posting race. If a close reads totals while a posting is still writi
 | `src/modules/sales/infrastructure/sales-ledger.ts` | Exposes the store-ledger lock; the sequence is now an increment on the locked row |
 | `src/modules/sales/infrastructure/sales-batch-processor.ts` | Resolves the posting day per effect; emits late adjustments; idempotency lookup ignores posting type |
 | `migrations/20261204170000_create_business_day_close_guards.sql` | Append-only close records, sealed `CLOSED` days, `CLOSED` requires `closed_at`/`close_hash` |
-| 3 test files | 10 unit, 10 close integration, 3 concurrency integration |
+| 3 test files | 10 unit, 12 close integration, 3 concurrency integration |
 
 #### 5. Contracts
 
 **Posting day.** `resolvePostingDay` creates the store-day row if it is missing (`ON CONFLICT DO NOTHING`) and reads its status `FOR UPDATE`. `OPEN` receives the effect. Anything else walks forward one day at a time until a non-closed day is found; that day gets the posting with `posting_type = LATE_ADJUSTMENT`, `category = ADJUSTMENTS`, the original day preserved, and a signed amount (`+` for a late sale, `−` for a late return or void). The walk is bounded at 3,660 days. Corrections also set `reference_posting_id` to the sale's own posting.
 
-**Close.** One transaction: store ledger lock → day row lock → (if already `CLOSED`) return the stored record and write nothing → `OPEN -> CLOSING` → aggregate totals from `financial_postings` for that posting day → count unresolved dependencies in the day's window and undrained accepted batches → insert the close record with canonical JSON and SHA-256 and `accepted_batch_watermark` = close start → `CLOSING -> CLOSED` with `closed_at`, `close_hash` and `unresolved_dependency_count` → commit. `CLOSING` is transaction-scoped and never committed, so a crash leaves `OPEN` with no record and the retry is safe; a durably `CLOSING` day would need a recovery protocol and nothing requires one.
+**Backlog drain (ADR-022).** Before sealing, `close` loops over the store's claimable backlog: `BatchWorker.processNextBatch({ storeId, receivedBefore: closesAt, lockMode: 'wait' })` claims the oldest `ACCEPTED`/`FAILED_RETRYABLE` batch with `FOR UPDATE` (no `SKIP LOCKED`), so a batch another worker already claimed is waited for rather than skipped, and processes it in its own transaction. The loop stops when nothing is claimable, and is bounded at 1,000 batches per close; a longer backlog leaves the day `OPEN` for the next poll. Failures follow normal worker policy (retry, then `FAILED_FINAL`), so a poison batch cannot block the close forever.
 
-**Lock order.** (1) `projection_partition_offsets` for `(STORE_DAY_TOTALS, store)` — the per-store ledger lock, always first, already the row every posting updates; (2) `business_days` rows; (3) `sale_aggregates`, then `sale_line_aggregates`. Because every posting and every close takes (1) first, transactions for one store are totally ordered and a cycle is impossible. The worker's `SKIP LOCKED` claim is on `ingestion_batches`, which the closer only reads, so it cannot close a cycle either.
+**Close.** One transaction: store ledger lock → day row lock → (if already `CLOSED`) return the stored record and write nothing → count accepted batches for the store received before `closes_at` and refuse with `BacklogNotDrainedError` if any remain → `OPEN -> CLOSING` → aggregate totals from `financial_postings` for that posting day → count unresolved dependencies in the day's window → insert the close record with canonical JSON and SHA-256 and `accepted_batch_watermark` = close start → `CLOSING -> CLOSED` with `closed_at`, `close_hash` and `unresolved_dependency_count` → commit. A refusal drains again and retries, up to three attempts, then fails as a retryable business-rule error. The refusal check takes no batch lock, so the seal cannot form a cycle with a drain or a worker. `CLOSING` is transaction-scoped and never committed, so a crash leaves `OPEN` with no record and the retry is safe; a durably `CLOSING` day would need a recovery protocol and nothing requires one.
 
-**Unresolved dependencies at close.** They do not block the close. They are counted in `business_days.unresolved_dependency_count` and listed by event id in the close snapshot, together with the undrained-batch count, so nothing is silently dropped. When the sale later arrives the existing resolver settles the correction through the posting-day policy, so it becomes an adjustment in the then-open day; the closed record is untouched.
+**Lock order.** (1) `projection_partition_offsets` for `(STORE_DAY_TOTALS, store)` — the per-store ledger lock, always first, already the row every posting updates; (2) `business_days` rows; (3) `sale_aggregates`, then `sale_line_aggregates`. Because every posting and every close takes (1) first, transactions for one store are totally ordered and a cycle is impossible. The batch claim adds a lock on `ingestion_batches` *before* (1) in both the worker and the drain, in the same order, so that path cannot close a cycle either; the sealing transaction only reads `ingestion_batches`.
+
+**Unresolved dependencies at close.** They do not block the close. They are counted in `business_days.unresolved_dependency_count` and listed by event id in the close snapshot, so nothing is silently dropped. A dependency whose batch was drained still has its correction parked and is counted here. When the sale later arrives the existing resolver settles the correction through the posting-day policy, so it becomes an adjustment in the then-open day; the closed record is untouched.
 
 **Immutability.** `financial_postings` was already append-only. Migration `20261204170000` extends the same rule to `business_day_close_records` and rejects any `UPDATE`/`DELETE` of a `CLOSED` `business_days` row, plus a constraint that a `CLOSED` day carries `closed_at` and `close_hash`.
 
@@ -2003,12 +2007,13 @@ Closing and posting race. If a close reads totals while a posting is still writi
 
 #### 6. Actual results
 
-- `npx vitest run src/modules/business-days` → 23 passed in 3 files.
-- `npm test` → 266 passed in 33 files.
+- `npx vitest run src/modules/business-days` → 25 passed in 3 files.
+- `npm test` → 268 passed in 33 files.
 - `typecheck`, `lint`, `format:check`, `build` → exit 0.
 - `npm run db:migrate` applied `20261204170000` to the local Compose database (14 ms); six migrations now applied.
 - The real `day-close` role (`node dist/main.js day-close`) closed a seeded due day in a throw-away database: log line `{"msg":"business day closed","storeId":"STORE-E2E","businessDay":"2026-11-30","totalsSha256":"d6aeae0a…"}`, `business_days.status = CLOSED` with a 64-character `close_hash`, and one close record with `totals: []`. The database was dropped afterwards.
-- The write lock was proven in both directions: a posting holding the locks makes the close wait 300 ms and then include the sale; a close holding them makes the posting wait and then book a `LATE_ADJUSTMENT` on the next day.
+- The write lock was proven with a barrier in both directions: a posting holding the locks makes the close wait 300 ms and then include the sale; a batch another worker has claimed makes the close wait 300 ms and then include it. An event accepted after the cutoff still books as a `LATE_ADJUSTMENT` on the next day.
+- A batch accepted but never processed was sealed into its own day by the close: `SALE` posting on `2026-12-04`, `sales = 1250`, batch `COMPLETED`, no `2026-12-05` totals row. Sealing that same backlog directly through `closeInTransaction` was refused with `BacklogNotDrainedError` and left no day row, record, posting or totals behind.
 
 | Failure | Cause | Resolution |
 |---|---|---|
@@ -2661,15 +2666,18 @@ No test was skipped: every return/void test ran the real worker against a scratc
 | 9 | Failed close | integration (`closeInTransaction` + thrown error) | day stays OPEN, retry succeeds | status `OPEN`, no close record; retry closed with `sales = 1250` | PASS |
 | 10 | Unresolved dependency at close | integration | counted, then settled later | snapshot `{count: 1, eventIds: [return]}`; after the sale arrived both posted as adjustments `+1250`/`−500` and the record was unchanged | PASS |
 | 11 | Posting before close | integration (two pools, barrier) | close waits, then includes the sale | close blocked ≥300 ms, then `sales = 1250`, posting day `2026-12-04` | PASS |
-| 12 | Close before posting | integration (two pools, barrier) | posting waits, then adjusts | posting blocked ≥300 ms, then `LATE_ADJUSTMENT` on `2026-12-05`; closed day has no totals row | PASS |
-| 13 | Repeated race | integration (three racing pairs) | no lost or double effect | every event had exactly one posting, in the closed day or a later adjustment day | PASS |
-| 14 | Closed-day immutability | integration | UPDATE/DELETE refused | `/is CLOSED and cannot change/`, `/is CLOSED and cannot be deleted/`, `/append-only/`; totals unchanged | PASS |
-| 15 | Scheduled close | integration (`BusinessDayCloseWorker.runOnce`) | closes due days only | `2026-11-30` closed, `2026-12-02` still `OPEN` | PASS |
-| 16 | Real process role | `node dist/main.js day-close` against a throw-away database | closes the seeded day | `business day closed` log line, `CLOSED`, 64-hex `close_hash`, one close record; database dropped | PASS |
-| 17 | Full suite | `npm test` | all pass | `Test Files 33 passed (33)`, `Tests 266 passed (266)` | PASS |
-| 18 | Gates | `typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+| 12 | Backlogged batch (ADR-022) | integration: accept, no worker run, then close | the close drains it into its own day | `SALE` on `2026-12-04`, `sales = 1250`, `undrainedBatchCount = 0`, batch `COMPLETED`, event `APPLIED`, no `2026-12-05` totals row | PASS |
+| 13 | Wait for an in-flight claim | integration (two pools, barrier on the batch row) | close waits for the claim, then includes the event | close blocked ≥300 ms, then `sales = 1250` and batch `COMPLETED` | PASS |
+| 14 | Seal over a backlog | integration (`closeInTransaction`) | refused, nothing written | `BacklogNotDrainedError`; no day row, close record, posting or totals; a later `close()` sealed it with `1250` | PASS |
+| 15 | Event accepted after the cutoff | integration (late sale, late return) | still an adjustment | `LATE_ADJUSTMENT` on the next open day, closed day unchanged | PASS |
+| 16 | Repeated race | integration (three racing pairs) | no lost or double effect | every event had exactly one `SALE` posting inside the closed day | PASS |
+| 17 | Closed-day immutability | integration | UPDATE/DELETE refused | `/is CLOSED and cannot change/`, `/is CLOSED and cannot be deleted/`, `/append-only/`; totals unchanged | PASS |
+| 18 | Scheduled close | integration (`BusinessDayCloseWorker.runOnce`) | closes due days only | `2026-11-30` closed, `2026-12-02` still `OPEN` | PASS |
+| 19 | Real process role | `node dist/main.js day-close` against a throw-away database | closes the seeded day | `business day closed` log line, `CLOSED`, 64-hex `close_hash`, one close record; database dropped | PASS |
+| 20 | Full suite | `npm test` | all pass | `Test Files 33 passed (33)`, `Tests 268 passed (268)` | PASS |
+| 21 | Gates | `typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
 
-No test was skipped. Both close/post interleavings were forced with a barrier rather than relying on timing, and one test repeats the race without a barrier. The integration tests ran against real PostgreSQL; the close worker test used the real closer and a real `business_days` row.
+No test was skipped. The close/post interleavings and the in-flight-claim wait were forced with a barrier rather than relying on timing, and one test repeats the race without a barrier. The integration tests ran against real PostgreSQL; the close worker test used the real closer and a real `business_days` row.
 
 ---
 
@@ -2735,7 +2743,7 @@ Push status: `chore/project-setup` and `chore/strict-typescript` were pushed aft
 | One projection generation, created on demand | Expected | Rebuild, shadow generations and snapshots are T027/T028 |
 | No admin close endpoint and no Compose service for the closer | Expected | `day-close` is a process role (`node dist/main.js day-close`); `STACK.md` §6.12's internal endpoint and the Compose service arrive with T032 |
 | A business day exists only once something needs it | Expected | `business_days` rows are created by the first posting or an explicit close, so the scheduler cannot close a day with no activity at all |
-| A close does not drain unprocessed batches | Design choice | It counts them in the close snapshot (`undrainedBatches`) and they post as adjustments after the close; draining would put the whole batch processor inside the close transaction |
+| A close drains the store backlog before sealing (ADR-022) | LOCKED after review | The drain runs through the batch worker in its own transactions, waits for in-flight claims, and the seal refuses an undrained day; a backlog beyond the drain bound, or a lock timeout, makes the close fail retryably instead of sealing |
 | `store_day_totals` is not reconciled against postings at close | Expected | The close record is computed from `financial_postings`, and the equality of projection and postings is proven for scenarios in tests; the general rebuild check is T027 |
 
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |

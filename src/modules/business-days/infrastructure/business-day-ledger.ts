@@ -45,6 +45,26 @@ export interface BusinessDayRow {
   readonly closesAt: Date;
 }
 
+/**
+ * A close found a batch the store delivered before the cutoff that is still unprocessed.
+ *
+ * The close refuses to seal over it (ADR-022): sealing would push the batch's events into the next
+ * open day as adjustments even though they belong to the day being closed. `close` reacts by
+ * draining the backlog again before retrying; a caller that seals directly gets this error.
+ */
+export class BacklogNotDrainedError extends AppError {
+  readonly pendingBatchCount: number;
+
+  constructor(storeId: string, businessDay: string, pendingBatchCount: number) {
+    super(
+      'BUSINESS_RULE_VIOLATION',
+      `Store ${storeId} still has ${pendingBatchCount} batch(es) received before the ${businessDay} cutoff; the backlog must be processed before the day can close`,
+    );
+    this.name = 'BacklogNotDrainedError';
+    this.pendingBatchCount = pendingBatchCount;
+  }
+}
+
 export interface PostingDay {
   /** Business day that receives the financial effect. */
   readonly businessDay: string;
@@ -236,6 +256,14 @@ export async function closeBusinessDayInTransaction(
 
   assertBusinessDayTransition(day.status, 'CLOSING');
 
+  // Only a drained day seals (ADR-022). The caller drains first; this check is the backstop for a
+  // batch accepted while the drain was finishing, and reading it here keeps the snapshot honest.
+  const undrainedBatches = await undrainedBatchCount(client, input.storeId, day.closesAt);
+
+  if (undrainedBatches > 0) {
+    throw new BacklogNotDrainedError(input.storeId, input.businessDay, undrainedBatches);
+  }
+
   await client.query(
     `UPDATE business_days SET status = 'CLOSING' WHERE store_id = $1 AND business_day = $2`,
     [input.storeId, input.businessDay],
@@ -250,8 +278,6 @@ export async function closeBusinessDayInTransaction(
     day.startsAt,
     day.closesAt,
   );
-  const undrainedBatches = await undrainedBatchCount(client, input.storeId, day.closesAt);
-
   const snapshot: BusinessDayCloseSnapshot = {
     storeId: input.storeId,
     businessDay: input.businessDay,
