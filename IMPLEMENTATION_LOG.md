@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 is complete (T001–T008) and the database foundation has started (T009).** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, and the single timestamped SQL migration runner with its `schema_migrations` history table. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **45 tests pass**, including 8 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008) and the complete database schema (T009–T012) are done, and the shared domain primitives exist (T013).** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **135 tests pass**, including 44 integration tests that ran against a real PostgreSQL server.
 
-There is still no product code: no HTTP server, no worker, no POS simulator, and no domain table. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `bootstrap/config/app-config.ts`, `bootstrap/database.ts`, and the migration CLI entry point.
+There is still no product code: no HTTP server, no worker, and no POS simulator. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts`, `bootstrap/config/app-config.ts`, `bootstrap/database.ts`, and the migration CLI entry point.
 
 ---
 
@@ -36,11 +36,11 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012 |
-| Current task ID | None in progress. Next task is **T013** — Implement shared domain primitives and contracts |
-| Remaining major tasks | T013–T032 (Phases 1–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (81 tests); there is no HTTP server, worker, or simulator. |
-| Test status | Vitest; 81 tests in 9 files, all passing headlessly. 37 are unit tests; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013 |
+| Current task ID | None in progress. Next task is **T014** — Implement the POS simulator's durable local database and event creation |
+| Remaining major tasks | T014–T032 (Phases 2–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (135 tests); there is no HTTP server, worker, or simulator. |
+| Test status | Vitest; 135 tests in 15 files, all passing headlessly. 91 are unit tests; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four tables exist: `schema_migrations` plus every table in `STACK.md` §5. No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -63,6 +63,7 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 14. **Core POS event-storage schema** (`migrations/20261204120000_create_core_event_storage.sql`) — stores, terminals, ingestion batches, immutable POS events, per-event processing state and durable return/void dependency rows, with foreign keys, per-terminal sequence uniqueness, allowed-state checks, non-negative amounts, and the three indexes plus two partial worker-claim indexes that ingestion and dependency lookup need. Enforced by 12 integration tests against real PostgreSQL.
 15. **Financial, sales and projection schema** (`migrations/20261204130000_create_financial_sales_projection_schema.sql`) — sale and sale-line aggregates with cumulative-return caps, immutable financial postings linked to their source event and both business days, business-day and close records, projection generations and the single active pointer, store-day totals keyed by generation/store/day/currency, per-store sequence offsets and snapshot metadata. All money is `BIGINT` minor units. Enforced by 14 integration tests against real PostgreSQL.
 16. **Gift-card and loyalty schema** (`migrations/20261204140000_create_giftcard_loyalty_schema.sql`) — signed card balances with a separate non-negative overdraft limit, leases that must be positive and expire after issue, redemptions and ledger entries keyed by their source event, loyalty operations keyed by their event, one counter component per customer/replica and one balance row per customer. Enforced by 10 integration tests against real PostgreSQL.
+17. **Shared domain primitives and contracts** (`src/shared/money/`, `src/shared/hashing/`, `src/shared/events/`, `src/shared/time/`, `src/shared/errors/`, `src/api/error-response.ts`) — an immutable `Money` with `bigint` minor units and a mandatory three-letter currency; canonical JSON plus SHA-256; versioned Zod schemas for all six event types with cross-field refinements and a canonical payload hash; a store-local 02:00 business-day calendar that uses the IANA zone and survives both DST transitions; and the 16 stable error codes with one HTTP mapping that never echoes an unexpected error. Enforced by 54 unit tests (9 money, 9 hashing, 15 event, 10 business-day, 4 error, 7 mapping).
 
 No product feature exists yet.
 
@@ -113,7 +114,10 @@ Aptos/P2
 ├── tsconfig.build.json       Production build (excludes tests and test-only helpers) — IMPLEMENTED
 ├── src/
 │   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
-│   ├── api/                  HTTP adapter (README only until T032) — SKELETON
+│   ├── api/
+│   │   ├── README.md             HTTP adapter boundary (no server until T032) — SKELETON
+│   │   ├── error-response.ts     Typed error → stable HTTP status/message — IMPLEMENTED
+│   │   └── error-response.test.ts  7 mapping and non-leakage tests — IMPLEMENTED
 │   ├── bootstrap/
 │   │   ├── database.ts              Configuration → one bounded pool, per process role — IMPLEMENTED
 │   │   ├── database.test.ts         5 tests for pool mapping and lifecycle — IMPLEMENTED
@@ -132,10 +136,25 @@ Aptos/P2
 │   │   │   ├── financial-schema.integration.test.ts  14 financial/projection constraint tests — IMPLEMENTED
 │   │   │   ├── giftcard-loyalty-schema.integration.test.ts  10 gift-card/loyalty constraint tests — IMPLEMENTED
 │   │   │   └── testing/scratch-database.ts  Test-only isolated database harness — IMPLEMENTED (excluded from build)
+│   │   ├── errors/
+│   │   │   ├── app-error.ts          Stable codes, AppError, type guard — IMPLEMENTED
+│   │   │   └── app-error.test.ts      4 tests — IMPLEMENTED
+│   │   ├── events/
+│   │   │   ├── pos-event.ts           Versioned Zod schemas + payload hash — IMPLEMENTED
+│   │   │   └── pos-event.test.ts       15 validation and hashing tests — IMPLEMENTED
+│   │   ├── hashing/
+│   │   │   ├── canonical-json.ts       Canonical JSON and SHA-256 — IMPLEMENTED
+│   │   │   └── canonical-json.test.ts  9 tests — IMPLEMENTED
 │   │   ├── logging/
 │   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
 │   │   │   ├── logger.ts             Pino factory, redaction, request context — IMPLEMENTED
 │   │   │   └── logger.test.ts        9 tests for JSON shape, levels, redaction — IMPLEMENTED
+│   │   ├── money/
+│   │   │   ├── money.ts               Bigint minor-unit value object — IMPLEMENTED
+│   │   │   └── money.test.ts           9 tests — IMPLEMENTED
+│   │   ├── time/
+│   │   │   ├── business-day.ts         IANA business-day calendar (02:00) — IMPLEMENTED
+│   │   │   └── business-day.test.ts     10 cutoff/DST tests — IMPLEMENTED
 │   │   ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
 │   │   └── service-info.test.ts  First unit test (Vitest) — IMPLEMENTED
 │   └── workers/              Background workers (README only until T040) — SKELETON
@@ -143,7 +162,7 @@ Aptos/P2
 └── dist/                     Build output (ignored, not committed)
 ```
 
-The code-bearing part is a flat library plus its build configuration: `shared/service-info.ts`, `shared/logging/*`, `shared/db/*` and `bootstrap/*` compile to ESM in `dist/` with declarations and source maps. The only running component is the PostgreSQL container; the only executable entry point is the migration CLI. There are no business modules, no HTTP server, no worker, and no simulator, so any architecture diagram showing the API tier or the terminal would still be false and this section stops here.
+The code-bearing part is a flat library plus its build configuration: `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts` and `bootstrap/*` compile to ESM in `dist/` with declarations and source maps. The only running component is the PostgreSQL container; the only executable entry point is the migration CLI. There are no business modules, no HTTP server, no worker, and no simulator, so any architecture diagram showing the API tier or the terminal would still be false and this section stops here.
 
 ### B.2 Planned architecture (NOT implemented — reference only)
 
@@ -1454,6 +1473,67 @@ Adding this migration broke an assertion in the T011 suite that expected exactly
 
 ## D. Database implementation
 
+### C.13 T013 — Shared domain primitives and contracts
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The cross-cutting value types and contracts every later feature builds on: exact money, canonical hashing, versioned POS event schemas, the store-local business-day calendar, and typed errors with one transport mapping.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §4 (money, timestamps, JSON and hashing), §6.1 (event envelope), §8 (error model), `PROJECT.md` §7.1–§7.4, ADR-009 (business day), ADR-012 (money), ADR-017 (canonical hash), and `TODO.md` T013.
+
+#### 3. Engineering problem being solved
+
+Each primitive has a failure mode that is silent in ordinary code: float money loses cents, unordered JSON hashes the same payload differently after each serializer, a fixed UTC offset misdates a business day across DST, and an unexpected exception leaks SQL to a caller. Each is implemented and tested once instead of being re-invented per feature.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/shared/money/money.ts` | Private-constructor `Money`; bigint minor units, validated ISO currency, add/subtract/compare/negate/abs, JSON as a decimal string |
+| `src/shared/money/money.test.ts` | 9 tests |
+| `src/shared/hashing/canonical-json.ts` | Canonical JSON (sorted keys, no whitespace), `hashCanonical`, `sha256Hex` |
+| `src/shared/hashing/canonical-json.test.ts` | 9 tests |
+| `src/shared/events/pos-event.ts` | Envelope plus six payload schemas, cross-field refinements, `parsePosEvent`, `hashPosEvent` |
+| `src/shared/events/pos-event.test.ts` | 15 tests |
+| `src/shared/time/business-day.ts` | `businessDayOf`, `businessDayWindow` (Luxon, IANA zone, 02:00 cutoff) |
+| `src/shared/time/business-day.test.ts` | 10 tests |
+| `src/shared/errors/app-error.ts` | `APP_ERROR_CODES`, `AppError`, `isAppError` |
+| `src/shared/errors/app-error.test.ts` | 4 tests |
+| `src/api/error-response.ts` | Error code → HTTP status, fixed public messages |
+| `src/api/error-response.test.ts` | 7 tests |
+
+#### 5. Contracts
+
+**Money.** `amountMinor` is `bigint`; the constructor is private and the instance frozen. `Money.parse` accepts only `/^-?(0|[1-9]\d*)$/` and rejects `-0`; currency must match `/^[A-Z]{3}$/`. Cross-currency arithmetic throws `BUSINESS_RULE_VIOLATION`. `toJSON()` is `{ amountMinor: string, currencyCode: string }`. Amounts stay in minor units, so no currency-exponent table exists yet (Section I.3).
+
+**Canonical JSON.** Object keys sort by UTF-16 code unit, no whitespace is emitted, array order is preserved, `-0` normalises to `0`, and non-finite numbers, bigint, `undefined`, functions and circular structures throw `VALIDATION_ERROR`. `sha256Hex` hashes UTF-8 with Node `crypto`.
+
+**Events.** `schemaVersion` is the literal 1. The envelope is `eventId`, `terminalSequence` (positive decimal string), `schemaVersion`, `occurredAt` (ISO instant with an explicit offset), `referenceEventId`, `customerId`, `giftCardId`, plus the type-specific `currencyCode`, `amountMinor` and `payload`. Amounts and quantities are decimal strings only. A `sale`/`return` header must equal the sum of its line amounts, line identities must be unique, `return`/`void` must set `referenceEventId`, an offline `giftcard_redeem` must carry `leaseId`, and loyalty events carry `replicaId`, positive `points` and `cumulativeComponentAfter` with null money fields. `parsePosEvent` throws `VALIDATION_ERROR` whose details are only `{ path, message }`; `hashPosEvent` hashes the validated event canonically.
+
+**Business day.** `businessDayOf(instant, zone, cutoff = '02:00')` keeps the local date when the local seconds of day are `>=` the cutoff and uses the previous date otherwise. `businessDayWindow(day, zone)` rebuilds both boundaries from local dates, so an unrealisable 02:00 in a spring-forward gap yields a 23-hour window (Section D.9).
+
+**Errors.** `APP_ERROR_CODES` is exactly the 16 `STACK.md` §8 codes. `DEPENDENCY_PENDING` maps to 409 because it is a processing state a caller may be waiting on. `INTERNAL_ERROR` and `DATABASE_UNAVAILABLE` always return fixed messages, and any unexpected error maps to `INTERNAL_ERROR` without its message, SQL or stack.
+
+#### 6. Actual results
+
+- `npm test` → `Test Files 15 passed (15)`, `Tests 135 passed (135)`: 91 unit and 44 real-PostgreSQL integration tests.
+- `npx vitest run src/shared/events src/shared/time src/shared/money src/shared/hashing src/shared/errors src/api` → 54 passed in 6 files.
+- `typecheck`, `lint`, `format:check` and `build` exit 0; `@types/luxon` is a devDependency and `luxon` a runtime dependency, both exact.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| Event refinement threw `SyntaxError: Cannot convert 12.50 to a BigInt` | Zod runs the object refinement even when a field already failed, so `BigInt(amountMinor)` saw the raw invalid value | Conversion returns `null` unless the value is a decimal integer string; the refinement compares only convertible values |
+| Business-day test expected `2026-03-08` but received `2026-03-09` | The window end was `start.plus({ days: 1 })`; in a spring-forward gap the start had already moved to 03:00, so the end landed on the next day's 03:00 | Each boundary is rebuilt from its local date at the cutoff, giving the correct 23-hour window; the boundary test passes |
+| Lint: unsafe assignment of a Vitest asymmetric matcher, and an unnecessary assertion | `expect.stringContaining` returns `any`; a cast duplicated the declared return type | Asserted the issue path directly and removed the cast |
+
+The first two failures were production defects exposed by the new tests, not test-only adjustments.
+
+---
+
 ### D.1 Current state
 
 PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
@@ -1582,6 +1662,24 @@ Still to be enforced by later tasks: gift-card escrow inequality (application lo
 
 ---
 
+### D.9 Shared value-type contracts (no schema change)
+
+T013 adds no migration. The primitives are code-level contracts above the database: `Money` reaches SQL only as a `BIGINT` minor-unit string, event payloads are validated before the T017 insertion, and the business-day helpers compute the values that `pos_events` and `financial_postings` store.
+
+| Contract | Where enforced |
+|---|---|
+| Money is bigint minor units with one explicit currency | `Money` constructor; a non-bigint amount is rejected at runtime |
+| Event amounts and quantities are decimal integer strings | Zod patterns `NON_NEGATIVE_INTEGER` and `POSITIVE_INTEGER` |
+| Schema version is exactly 1 | `schemaVersion: z.literal(1)` |
+| A sale/return header equals its line total | `posEventSchema` refinement |
+| A `return` or `void` names its sale | `posEventSchema` refinement |
+| An offline redemption names its lease | `posEventSchema` refinement |
+| Payload identity is SHA-256 over canonical JSON | `hashPosEvent` via `hashCanonical` |
+
+The database's `amount_minor >= 0` checks remain the last line of defence; the event schema rejects a negative amount before any write is attempted.
+
+---
+
 ## E. API documentation
 
 ### E.1 Implemented endpoints
@@ -1647,7 +1745,7 @@ When a domain is implemented, this section will state: the exact state transitio
 
 ### G.1 Test infrastructure
 
-None. Vitest is planned in T005. There are no unit, integration, concurrency, replay, or failure tests.
+Vitest with V8 coverage. Unit tests are colocated (`src/**/*.test.ts`); PostgreSQL integration tests are colocated `*.integration.test.ts` and create/drop a UUID-named scratch database, skipping loudly when PostgreSQL is unreachable. There are no concurrency, replay, or failure-injection harnesses yet.
 
 ### G.2 T001 verification (executed 2026-12-04 on the development machine)
 
@@ -1870,6 +1968,29 @@ No test was skipped: the third database suite would have printed a skip warning 
 
 No test was skipped: the fourth database suite would have printed a skip warning and the total would have been 71.
 
+### G.15 T013 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command / test | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Exact bigint round-trip | money unit test | `9007199254740993n` preserved | exact via `parse`/`toJSON` and JSON round-trip | PASS |
+| 2 | Currency mismatch refused | money unit test | throws | `BUSINESS_RULE_VIOLATION` with both codes | PASS |
+| 3 | Currency format | money unit test | throws | `usd`, `US`, `USDX` rejected | PASS |
+| 4 | Canonical hash independent of key order | hashing unit test | equal strings and hashes | equal | PASS |
+| 5 | SHA-256 vector | hashing unit test | FIPS `abc` digest | exact 64-hex digest | PASS |
+| 6 | Unsupported JSON values rejected | hashing unit test | throws | `NaN`, `Infinity`, bigint, `undefined`, function, circular rejected | PASS |
+| 7 | Invalid event payloads rejected | event unit tests | `VALIDATION_ERROR` with paths | missing reference, empty lines, duplicate line ids | PASS |
+| 8 | Unknown event type and schema version rejected | event unit test | rejected | `refund` and version 2 rejected | PASS |
+| 9 | Numeric/negative amounts rejected | event unit test | rejected | number, `12.50` and `-1250` rejected | PASS |
+| 10 | Cutoff boundary | business-day unit tests | 01:59:59 previous; 02:00 new; 02:00:01 new | exact | PASS |
+| 11 | Non-UTC zone | business-day unit test | Kolkata dates | 20:29:59Z → previous; 20:30:00Z → next | PASS |
+| 12 | DST spring-forward and fall-back | business-day unit tests | 23–25 h half-open window, no day loss | both transitions pass | PASS |
+| 13 | Stable error mapping | `error-response` unit tests | all 16 codes mapped | 400/401/403/404/409/422/429/500/503 | PASS |
+| 14 | Unexpected errors leak nothing | `error-response` unit tests | generic 500 | message, SQL and stack absent | PASS |
+| 15 | Full suite | `npm test` | all pass | `Test Files 15 passed (15)`, `Tests 135 passed (135)` | PASS |
+| 16 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: the four database suites report actual execution against PostgreSQL.
+
 ---
 
 ## H. Git development history
@@ -1893,6 +2014,7 @@ No test was skipped: the fourth database suite would have printed a skip warning
 | T012 gift-card and loyalty schema | `chore/strict-typescript` | `Add gift-card and loyalty schema` (single commit) | `migrations/20261204140000_create_giftcard_loyalty_schema.sql`, `src/shared/db/giftcard-loyalty-schema.integration.test.ts`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T011 financial, sales and projection schema | `chore/strict-typescript` | `Add financial sales and projection schema` (single commit, `34a3ec5`) | `migrations/20261204130000_create_financial_sales_projection_schema.sql`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit, `54808a6`) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T013 shared domain primitives | `chore/strict-typescript` | `Add shared domain primitives and contracts` (single commit) | `src/shared/money/*`, `src/shared/hashing/*`, `src/shared/events/*`, `src/shared/time/*`, `src/shared/errors/*`, `src/api/error-response.ts` and their tests, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -1922,6 +2044,7 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | Pool and migration code is exercised only by tests and the CLI | Expected | The API process that consumes the pool arrives in T016 |
 | `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API (T016), ingestion (T017) and the worker (T018) |
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
+| No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; the Docker/CI build starts from a clean tree (T032) |
@@ -2041,3 +2164,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T010 completed: added the core POS event-storage migration (stores, terminals, batches, immutable events, processing state, dependencies, indexes), the shared scratch-database harness, 12 schema constraint tests, and replaced the log's stale "no database" section with the implemented schema inventory and enforcement map. |
 | 2026-12-04 | T011 completed: added the financial, sales and projection migration (10 tables, bigint money, posting identity and per-store sequence rules), 14 constraint tests, the updated schema/invariant documentation, and corrected the false `attempts >= 0` claim in the T010 schema table. |
 | 2026-12-04 | T012 completed: added the gift-card and loyalty migration (7 tables, signed balances, positive leases, event-keyed redemptions and ledger effects, per-replica components), 10 constraint tests, and fixed the stale task IDs in Section E.2 and Section I.3. |
+| 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
