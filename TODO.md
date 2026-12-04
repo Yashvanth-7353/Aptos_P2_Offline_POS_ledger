@@ -6,7 +6,9 @@
 
 ## Phase 0 — Repository and developer tooling
 
-- [ ] **T001 — Create the project repository and protect assessment privacy.** Create the project directory and private Git repository. Add `.gitignore` for `.env`, local SQLite files, database volumes, logs, `dist`, coverage, and generated artifacts. Do not publish the problem statement or solution publicly. **Done when:** repository is private; `git status` shows no secrets or generated files; `.gitignore` is committed.
+- [!] **T001 — Create the project repository and protect assessment privacy.** Create the project directory and private Git repository. Add `.gitignore` for `.env`, local SQLite files, database volumes, logs, `dist`, coverage, and generated artifacts. Do not publish the problem statement or solution publicly. **Done when:** repository is private; `git status` shows no secrets or generated files; `.gitignore` is committed.
+  - **Evidence (2026-12-04, branch `chore/project-setup`, commit `c39f42b`):** `.gitignore` committed; `git check-ignore -v --no-index` matched all 15 representative paths (`.env`, `.env.local`, `dist/`, `coverage/`, `node_modules/`, `logs/`, `pos-simulator/data/*.sqlite`, `*.db`, `harness/output/`, `reports/`, `tmp/`, `.freebuff/project-id`, `*.tsbuildinfo`, `npm-debug.log`) while `.env.example` stays tracked; `git status` shows no secrets or generated files; tracked set is the five project documents plus `.gitignore` and `IMPLEMENTATION_LOG.md`.
+  - **BLOCKED on visibility:** GitHub reports `"private": false`, `"visibility": "public"` for `Yashvanth-7353/Aptos_P2_Offline_POS_ledger`, so the "repository is private" criterion fails and the branch was deliberately not pushed (`CONVENTIONS.md` §1 rule 6). **Action required from the human: set the repository to private**, then T001 can be marked `[x]` and the checkpoint pushed.
 - [ ] **T002 — Pin the Node.js runtime and package manager.** Add `.nvmrc` with Node 24 and initialize npm. **Done when:** `node --version` is Node 24.x and `package-lock.json` is committed.
 - [ ] **T003 — Configure strict TypeScript.** Add `tsconfig.json` with strict type checking, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` where compatible, and explicit build output. **Done when:** a clean sample source file compiles and no strict options are disabled.
 - [ ] **T004 — Configure formatting and linting.** Add Prettier, ESLint, TypeScript ESLint, and scripts `format`, `format:check`, `lint`. **Done when:** all current source/config files pass formatting and lint checks.
@@ -168,3 +170,15 @@ Human review needed:
 ```
 
 Do not mark a task complete based only on code generation. It is complete only after the stated checks are run and the result is recorded.
+
+## Session checkpoints
+
+```text
+Date/time: 2026-12-04 (local development machine)
+Tasks completed: none marked complete. T001 implemented except its privacy criterion, marked [!] blocked.
+Tests/commands run: repository visibility check via GitHub API; git check-ignore -v --no-index over 15 paths; git status --short; git ls-files; credential-shaped string scan over tracked files.
+Known failures or blockers: GitHub repository is public ("private": false), so T001 cannot pass and the checkpoint is not pushed.
+Next task ID: T001 (finish after making the repository private). T002 is not started.
+Files changed: .gitignore (new), IMPLEMENTATION_LOG.md (new), TODO.md (T001 status).
+Human review needed: make the repository private; review the ignore policy; confirm the assessment deadline.
+```

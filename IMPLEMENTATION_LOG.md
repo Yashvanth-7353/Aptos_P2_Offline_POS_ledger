@@ -42,7 +42,7 @@ The only work completed so far is **T001 (repository privacy and ignore policy)*
 | Application run status | Not runnable. No runtime code exists. |
 | Test status | No test framework installed, zero tests defined, zero tests executed. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
-| Version control | `main` at `f549777 Initial setup`; work is on branch `chore/project-setup`. |
+| Version control | `main` at `f549777 Initial setup`; T001 work is on branch `chore/project-setup` at `c39f42b`, plus the status/documentation checkpoint. Nothing pushed. |
 | Known blockers | **Repository is public on GitHub** (confirmed: `"private": false`, `"visibility": "public"`). T001 also requires no publication of the problem statement, which is currently committed to a public repository. |
 
 ### A.2 Implemented features
@@ -382,8 +382,8 @@ No test was skipped silently, and no check is reported as passing that did not r
 | Milestone | Branch | Commit | Files | Merged to `main` |
 |---|---|---|---|---|
 | Initial project documents | `main` | `f549777 Initial setup` | `PROJECT.md`, `STACK.md`, `CONVENTIONS.md`, `DECISIONS.md`, `TODO.md` | Yes (initial commit) |
-| T001 ignore policy and implementation log | `chore/project-setup` | see `git log --oneline` (subject: "Add ignore rules and implementation log") | `.gitignore`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
-| T001 status and blocker record | `chore/project-setup` | see `git log --oneline` (subject: "Record T001 status and privacy blocker") | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
+| T001 ignore policy and implementation log | `chore/project-setup` | `c39f42b Add ignore rules and implementation log` | `.gitignore`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
+| T001 status and blocker record | `chore/project-setup` | the checkpoint containing this table (subject: `Record T001 status and privacy blocker`); see `git log --oneline -3` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
 
 Push status: **not pushed.** `CONVENTIONS.md` §4.1 and §1 rule 6 forbid pushing the solution to a public repository; the branch is kept local until the repository is private.
 
