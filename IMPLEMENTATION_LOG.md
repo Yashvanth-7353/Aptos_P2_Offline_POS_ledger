@@ -36,13 +36,13 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010 |
-| Current task ID | None in progress. Next task is **T011** — Create the financial, sales and projection schema |
-| Remaining major tasks | T011–T032 (Phases 1–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the core schema applied; typecheck, build, lint, format and test checks all pass (57 tests); there is no HTTP server, worker, or simulator. |
-| Test status | Vitest; 57 tests in 7 files, all passing headlessly. 37 are unit tests; 20 are PostgreSQL integration tests (8 for the pool and migration runner, 12 for the core schema's constraints and indexes) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
-| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Seven tables exist: `schema_migrations` plus the six core event-storage tables from T010. No sales, financial, projection, gift-card or loyalty table yet. |
-| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T010 and is pushed. Nothing is merged into `main`. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011 |
+| Current task ID | None in progress. Next task is **T012** — Create the gift-card and loyalty schema |
+| Remaining major tasks | T012–T032 (Phases 1–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the core and financial schemas applied; typecheck, build, lint, format and test checks all pass (71 tests); there is no HTTP server, worker, or simulator. |
+| Test status | Vitest; 71 tests in 8 files, all passing headlessly. 37 are unit tests; 34 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial and projection schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Seventeen tables exist: `schema_migrations`, the six core event-storage tables and the ten financial/sales/projection tables. No gift-card or loyalty table yet. |
+| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T011 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -61,6 +61,7 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 12. **One bounded database pool per process** (`src/shared/db/database.ts`, `src/bootstrap/database.ts`) — pool size, connection timeout, idle timeout and statement timeout are explicit; multi-step work runs on one `pg` client inside one transaction; a failed unit of work rolls back and rethrows the original error; health checks return a result instead of throwing; shutdown is idempotent.
 13. **Single timestamped SQL migration runner** (`src/shared/db/migrations.ts`, `src/bootstrap/migrate.ts`, `npm run db:migrate`) — validates and orders migration files, serialises concurrent runners with a session advisory lock, creates and uses `schema_migrations`, applies each pending file in its own transaction with its history row, refuses to run when an applied file's checksum changed, and reports what it applied versus what was already applied.
 14. **Core POS event-storage schema** (`migrations/20261204120000_create_core_event_storage.sql`) — stores, terminals, ingestion batches, immutable POS events, per-event processing state and durable return/void dependency rows, with foreign keys, per-terminal sequence uniqueness, allowed-state checks, non-negative amounts, and the three indexes plus two partial worker-claim indexes that ingestion and dependency lookup need. Enforced by 12 integration tests against real PostgreSQL.
+15. **Financial, sales and projection schema** (`migrations/20261204130000_create_financial_sales_projection_schema.sql`) — sale and sale-line aggregates with cumulative-return caps, immutable financial postings linked to their source event and both business days, business-day and close records, projection generations and the single active pointer, store-day totals keyed by generation/store/day/currency, per-store sequence offsets and snapshot metadata. All money is `BIGINT` minor units. Enforced by 14 integration tests against real PostgreSQL.
 
 No product feature exists yet.
 
@@ -70,7 +71,7 @@ No product feature exists yet.
 |---|---|---|
 | None | — | — |
 
-Every task that has been started (T001–T010) is complete; nothing is half-implemented.
+Every task that has been started (T001–T011) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
@@ -127,6 +128,7 @@ Aptos/P2
 │   │   │   ├── migrations.ts        Timestamped SQL runner and history table — IMPLEMENTED
 │   │   │   ├── migrations.test.ts   8 discovery, naming and checksum tests — IMPLEMENTED
 │   │   │   ├── schema.integration.test.ts   12 core-schema constraint and index tests — IMPLEMENTED
+│   │   │   ├── financial-schema.integration.test.ts  14 financial/projection constraint tests — IMPLEMENTED
 │   │   │   └── testing/scratch-database.ts  Test-only isolated database harness — IMPLEMENTED (excluded from build)
 │   │   ├── logging/
 │   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
@@ -1238,6 +1240,111 @@ None at runtime yet. The tables are the interface that the T017 ingestion transa
 
 ---
 
+### C.11 T011 — Financial, sales and projection schema
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The financial core: sale aggregates with cumulative return state, the immutable posting ledger every total is derived from, business-day and close records, and the projection generation/offset/snapshot tables that make rebuilds and snapshots safe.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §5.3 (sale and line aggregates), §5.4 (immutable postings, business days and totals), §5.5 (per-store sequences and snapshots), §4.2 (money as `BIGINT` minor units), ADR-009 (occurrence vs posting day), ADR-010 (close and adjustments), ADR-011 (posting ledger, not a general ledger), ADR-017 (facts vs projections), and `TODO.md` T011.
+
+#### 3. Engineering problem being solved
+
+The system must be able to prove a day's totals from append-only facts, never from mutable aggregates, and it must be able to rebuild those totals deterministically. That requires three things in the schema: postings that cannot be duplicated or silently edited, a committed per-store ordering (not `BIGSERIAL` allocation order), and totals keyed so that two generations can coexist while one is being rebuilt.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `migrations/20261204130000_create_financial_sales_projection_schema.sql` | New. Ten tables with constraints and indexes. |
+| `src/shared/db/financial-schema.integration.test.ts` | New. 14 constraint, money-type and uniqueness tests against real PostgreSQL. |
+| `migrations/README.md` | Lists the second applied migration. |
+| `TODO.md`, `IMPLEMENTATION_LOG.md` | T011 record, verification table, schema section, and correction of the `attempts >= 0` claim (no such constraint exists). |
+
+#### 5. Responsibility of each file
+
+- `sale_aggregates` / `sale_line_aggregates` hold mutable, per-sale state (what has been returned, whether it is voided). They are not the source of reported totals.
+- `financial_postings` is the immutable source of truth for money. Every totals row is a projection of this table.
+- `business_days` and `business_day_close_records` record day state and prove a closed day.
+- `projection_generations`, `active_projection_generation`, `store_day_totals`, `projection_partition_offsets` and `projection_snapshots` make the read model rebuildable without ever exposing a partial generation.
+
+#### 6. Complete execution flow
+
+At migration time there is no runtime flow: the runner applies the file in one transaction and records it. The schema encodes the future flow — a batch processing transaction inserts postings, updates aggregates, increments the store's `projection_partition_offsets` row, writes the totals delta and commits the batch status together.
+
+#### 7. Business rules and validation logic
+
+- Money and sequence columns are `BIGINT`; no `NUMERIC` or floating point exists anywhere in the financial tables.
+- `UNIQUE (source_event_id, posting_line_key, posting_type)` means reprocessing the same event cannot create a second effect.
+- `UNIQUE (store_id, partition_sequence)` gives every store one committed ordering; the offsets table is the counter that will allocate it under lock.
+- `CHECK (posting_business_day >= original_business_day)` allows an on-time posting (equal) or a late adjustment (later), never a posting before the event's own day.
+- `sale_aggregates.returned_amount_minor <= sale_amount_minor` and the line-level quantity/amount checks make over-return impossible even if application logic is wrong.
+- `business_days` requires `starts_at < closes_at`, so an inverted business-day window cannot be stored.
+- One close record per `(store_id, business_day)`, and only for a day that exists.
+- `store_day_totals` is keyed by `(generation_id, store_id, business_day, currency_code)`: one row per currency, one set per generation, so a shadow rebuild cannot overwrite the active generation.
+- `projection_snapshots` is unique per `(projection_name, partition_key, last_committed_sequence)`, so a snapshot cannot silently replace another at the same watermark.
+
+#### 8. Database operations
+
+The migration creates ten tables, one unique index (`uq_financial_postings_store_sequence`) and one reporting index (`idx_financial_postings_partition`). No rows are inserted. `sale_reference` is unique because a sale reference identifies one sale; `sale_event_id` is both the aggregate key and a foreign key to the immutable event.
+
+#### 9. Transaction boundaries
+
+The migration applies inside the runner's per-file transaction. The schema is designed for the T018/T019 processing boundary: postings, aggregate updates, offset increment, totals delta and batch status must commit together, and `partition_sequence` plus the offsets row are what make a committed watermark possible.
+
+#### 10. Concurrency handling
+
+`version` on `sale_aggregates` is an optimistic-concurrency token for aggregate updates; `UNIQUE (store_id, partition_sequence)` detects an ordering collision rather than allowing two postings to claim one position. Row locking (card, sale, business day) is application behaviour and arrives with those use cases.
+
+#### 11. Error handling and failure recovery
+
+Constraint violations surface as `23503` (missing event/store/business day), `23505` (duplicate posting identity, duplicate sequence, duplicate totals/snapshot) and `23514` (over-return, negative amount, inverted day, unknown status). Tests assert those codes directly so the API mapping cannot lose them.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Same event reprocessed | `UNIQUE (source_event_id, posting_line_key, posting_type)` rejects the second posting |
+| Two postings claim one store position | `UNIQUE (store_id, partition_sequence)` rejects it |
+| Late event posted to a later day | Allowed; `posting_business_day` later than `original_business_day`, with `LATE_ADJUSTMENT`/`ADJUSTMENTS` chosen by the application |
+| Posting dated before the event's day | Rejected by `CHECK` |
+| Return larger than the sale | Aggregate and line `CHECK`s reject it |
+| Close record for a day that never existed | Foreign key rejects it |
+| Two close records for one day | Unique constraint rejects the second |
+| Shadow generation while the active one serves reads | Totals are keyed by generation, so both can exist |
+| Amount above 2^53 | Stored exactly as `BIGINT`; verified by round-tripping `9007199254740993` |
+
+#### 13. APIs or interfaces involved
+
+None at runtime yet. These tables are the contract for T018 (batch processing), T019 (sale postings and projections), T021 (business-day close) and T027/T028 (rebuild and snapshots).
+
+#### 14. Tests written and what they verify
+
+`src/shared/db/financial-schema.integration.test.ts` (14 tests): both migrations apply once and report as already applied; all ten tables exist; a posting for an unknown event is rejected (`23503`); a posting without `original_business_day` is rejected (`23502`) and one dated before it (`23514`); duplicate event-line/type postings (`23505`); a reused per-store sequence is rejected while the same sequence in another store succeeds; money is `bigint` in `information_schema` and `9007199254740993` round-trips exactly; over-returned quantity and amount are rejected; negative sale amount and unknown sale status are rejected; an inverted business-day window is rejected; exactly one close record per store/day and no close record for an unknown day; totals unique per generation/store/day/currency; an active-generation pointer to an unknown generation is rejected; duplicate snapshot metadata at one sequence is rejected; an unknown generation status is rejected.
+
+#### 15. Actual results
+
+- `npm run db:migrate` applied `20261204130000` in 45 ms; a second run logged `applied: []`, `alreadyApplied: 2`, exit 0.
+- `pg_tables` reports 17 tables in `public`; `schema_migrations` lists both versions.
+- `npm test` → `Test Files 8 passed (8)`, `Tests 71 passed (71)`; the 34 database tests executed, none skipped.
+- `typecheck`, `lint`, `format:check`, `build` exit 0.
+
+Two failures occurred while writing the tests and were fixed, not worked around: an assertion expected `undefined` from `pool.query` (it resolves a `Result`), and the money-column count expected 13 but there are 11 `BIGINT` money/sequence columns. A third failure exposed a genuine test bug — the same posting line key was reused for the other store, tripping the identity unique constraint instead of the store-sequence rule under test.
+
+#### 16. Architectural decisions and reasons
+
+- **Two extra constraints beyond the printed `STACK.md` DDL:** the aggregate return cap and the business-day ordering check are invariants T011 explicitly asks the database to enforce; without them the same rule would exist only in code that later tasks might get wrong.
+- **One posting table, not postings plus lines:** `STACK.md` §5.4 models a posting line as `posting_line_key` inside `financial_postings`; adding a second table would invent an unrequested structure.
+- **`version` on `sale_aggregates`:** aggregate updates are read-modify-write today; an explicit token makes lost updates detectable even before row locking is added.
+- **No trigger guarding posting immutability:** `STACK.md` does not specify one and the application only inserts; a trigger would be inventing policy. The invariant is enforced by the absence of update paths and recorded as technical debt in Section I.3.
+- **Snapshot payload as `JSONB` plus a hash:** the hash proves integrity; the JSONB keeps the snapshot inspectable without a schema migration per projection shape.
+
+---
+
 ## D. Database implementation
 
 ### D.1 Current state
@@ -1267,7 +1374,7 @@ Created by the runner rather than by a migration so any empty database can be mi
 | `terminals` | Terminal identity, owning store, token hash, status | PK `terminal_id`; FK `store_id`; `UNIQUE (terminal_id, store_id)`; `status IN ('ACTIVE','REVOKED')` |
 | `ingestion_batches` | Batch envelope identity, payload hash, lifecycle, retry count | PK `batch_id`; FKs to terminal and store; `UNIQUE (terminal_id, batch_id)`; `event_count > 0`; seven-state `CHECK` |
 | `pos_events` | Immutable accepted POS event log and global event identity | PK `event_id`; FKs to terminal, store, batch; `UNIQUE (terminal_id, terminal_sequence)`; six-value `event_type` check; `amount_minor >= 0`; `payload`/`payload_sha256` NOT NULL |
-| `event_processing_state` | Mutable lifecycle per event | PK + FK `event_id`; seven-state `CHECK`; `attempts >= 0` by NOT NULL default |
+| `event_processing_state` | Mutable lifecycle per event | PK + FK `event_id`; seven-state `CHECK`; `attempts` is `NOT NULL DEFAULT 0` with no non-negative `CHECK` |
 | `event_dependencies` | Durable return/void → sale prerequisite rows | PK `(dependent_event_id, prerequisite_event_id)`; FK on the dependent event only; two-value type check; three-state status check |
 
 Indexes: `idx_pos_events_reference`, `idx_pos_events_store_occurred`, `idx_pos_events_batch`, `idx_event_dependencies_prerequisite`, plus two partial indexes for the worker claim path — `idx_batches_ready` on `status = 'ACCEPTED'` and `idx_event_state_pending` on the three pending states.
@@ -1278,25 +1385,43 @@ Deliberate choices recorded in the migration itself:
 - **`reference_event_id` and `prerequisite_event_id` have no foreign key.** A return or void can arrive before the sale it references; a foreign key would make the parking state of ADR-008 unstorable. Dependency resolution, not the schema, decides when the reference is satisfied.
 - **`UNIQUE (terminal_id, batch_id)` looks redundant next to the `batch_id` primary key.** It is kept because `STACK.md` §5.2 defines it and it documents the retry identity a terminal owns.
 
-### D.4 Migration history
+### D.4 Financial, sales and projection tables (T011, migration `20261204130000`)
+
+| Table | Purpose | Constraints that matter |
+|---|---|---|
+| `sale_aggregates` | Per-sale mutable state: reference, store, currency, original day, cumulative returns, void flag, version | PK + FK `sale_event_id`; `UNIQUE sale_reference`; `sale_amount_minor >= 0`; `returned_amount_minor <= sale_amount_minor`; four-state `status`; `version` for optimistic concurrency |
+| `sale_line_aggregates` | Per-line sold and returned quantity/amount | PK `(sale_event_id, sale_line_id)`; `sold_quantity > 0`; `returned_quantity <= sold_quantity`; `returned_amount_minor <= sold_amount_minor` |
+| `financial_postings` | Immutable signed effects; the authoritative source of every total | PK `posting_id`; FK to `pos_events` and `stores`; `UNIQUE (source_event_id, posting_line_key, posting_type)`; `UNIQUE (store_id, partition_sequence)`; `CHECK (posting_business_day >= original_business_day)`; posting-type and category checks; self-FK `reference_posting_id` |
+| `business_days` | OPEN/CLOSING/CLOSED per store-day, with `starts_at < closes_at` | PK `(store_id, business_day)`; FK to `stores`; three-state `status`; non-negative unresolved dependency count |
+| `business_day_close_records` | Immutable close report with totals snapshot and hash | PK `close_id`; `UNIQUE (store_id, business_day)`; FK to `business_days`; required `totals_snapshot` and `totals_sha256` |
+| `projection_generations` | Build lifecycle and content hash per generation | PK `generation_id`; six-state `status`; `source_watermarks` JSONB |
+| `active_projection_generation` | The single active generation per projection | PK `projection_name`; FK to `projection_generations` |
+| `store_day_totals` | Read-model totals: sales, returns, voids, adjustments, net | PK `(generation_id, store_id, business_day, currency_code)`; FK to generation and store |
+| `projection_partition_offsets` | Transactional committed sequence per projection partition | PK `(projection_name, partition_key)` |
+| `projection_snapshots` | Snapshot payload, sequence, schema/code version and hash | PK `snapshot_id`; `UNIQUE (projection_name, partition_key, last_committed_sequence)` |
+
+Two constraints go beyond the DDL printed in `STACK.md` §5, because T011 requires the key financial and quantity invariants to be enforced in the database:
+
+- `sale_aggregates.returned_amount_minor <= sale_amount_minor` — a sale cannot report more returned value than it was worth. Only per-line caps existed in §5.3; the aggregate needed the same rule.
+- `financial_postings.posting_business_day >= original_business_day` — ADR-010 allows a posting on the original day or on a later open day, never before the event's own day.
+
+The tables follow `STACK.md` exactly otherwise: money and sequence columns are `BIGINT` minor units, `partition_sequence` is unique per store, and totals are keyed by generation/store/day/currency.
+
+### D.5 Migration history
 
 | Version | File | Applied in | Notes |
 |---|---|---|---|
 | `20261204120000` | `20261204120000_create_core_event_storage.sql` | Local Compose database (58 ms) and every scratch test database | First real migration; adds the six core tables and their indexes. Re-running reports it as already applied. |
+| `20261204130000` | `20261204130000_create_financial_sales_projection_schema.sql` | Local Compose database (45 ms) and every scratch test database | Adds the ten financial, sales, business-day and projection tables. Re-running reports it as already applied. |
 
-### D.5 Planned schema inventory (NOT created)
+### D.6 Planned schema inventory (NOT created)
 
 | Planned table | Purpose | TODO | Status |
 |---|---|---|---|
-| `sale_aggregates`, `sale_line_aggregates` | Sale state, cumulative returns, void flags | T011 | NOT CREATED |
-| `financial_postings` | Immutable signed financial effects | T011 | NOT CREATED |
-| `business_days`, `business_day_close_records` | Open/CLOSING/CLOSED day state and immutable close reports | T011 | NOT CREATED |
-| `projection_generations`, `active_projection_generation`, `store_day_totals` | Read-model generations and totals | T011 | NOT CREATED |
-| `projection_partition_offsets`, `projection_snapshots` | Committed per-store sequence watermarks and snapshots | T011 | NOT CREATED |
 | `gift_cards`, `gift_card_leases`, `gift_card_redemptions`, `gift_card_ledger_entries` | Card balances, escrowed offline authority, redemptions, immutable card ledger | T012 | NOT CREATED |
 | `loyalty_operations`, `loyalty_counter_components`, `loyalty_balances` | PN-counter operations, per-replica components, merged balances | T012 | NOT CREATED |
 
-### D.6 Enforced invariants and how
+### D.7 Enforced invariants and how
 
 | Invariant | Enforced by |
 |---|---|
@@ -1307,8 +1432,17 @@ Deliberate choices recorded in the migration itself:
 | Only defined batch, event, processing, dependency and status values are storable | `CHECK` constraints on every state column |
 | Amounts are non-negative integer minor units | `amount_minor BIGINT CHECK (amount_minor >= 0)` |
 | Processing state cannot exist without its event | `event_processing_state.event_id` primary key referencing `pos_events` |
+| A sale cannot report more returned value than its value | `sale_aggregates.returned_amount_minor <= sale_amount_minor` |
+| A sale line cannot be returned beyond its sold quantity or amount | `sale_line_aggregates` `CHECK`s |
+| One posting per event line and posting type | `UNIQUE (source_event_id, posting_line_key, posting_type)` |
+| One committed sequence per store | `UNIQUE (store_id, partition_sequence)` |
+| A posting never lands before its original business day | `CHECK (posting_business_day >= original_business_day)` |
+| One close record per store and business day, only for an existing day | `UNIQUE (store_id, business_day)` + foreign key to `business_days` |
+| Totals are unique per generation/store/day/currency | `store_day_totals` primary key |
+| One active generation per projection | `active_projection_generation` primary key |
+| A snapshot exists once per committed sequence | `UNIQUE (projection_name, partition_key, last_committed_sequence)` |
 
-Still to be enforced by later tasks: gift-card escrow inequality, one void per sale, `returned <= sold`, closed-day immutability, and totals equal to the aggregation of postings. Each will be added here with its exact constraint or lock.
+Still to be enforced by later tasks: gift-card escrow inequality, one void per sale, closed-day immutability (today a convention — no constraint stops an `UPDATE` on the close record), and totals equal to the aggregation of postings. Each will be added here with its exact constraint, lock, or trigger.
 
 ---
 
@@ -1544,6 +1678,35 @@ No check in this table was inferred. The integration tests were not skipped: the
 
 No test was skipped: the two database suites would have printed a skip warning and the suite total would have been 37.
 
+### G.13 T011 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Second migration applies | `npm run db:migrate` | applied 1 | `version: 20261204130000`, `executionMs: 45`, exit 0 | PASS |
+| 2 | Re-run is a no-op | `npm run db:migrate` | applied 0, already applied 2 | `applied: []`, `alreadyApplied: 2`, exit 0 | PASS |
+| 3 | Tables created | `SELECT count(*) FROM pg_tables WHERE schemaname='public'` | 17 | 17 | PASS |
+| 4 | Migration history | `SELECT version, name FROM schema_migrations` | both versions | `20261204120000`, `20261204130000` | PASS |
+| 5 | Posting links to its source event | integration test | SQLSTATE `23503` | rejected with `23503` | PASS |
+| 6 | Business days required and ordered | integration tests | `23502`, then `23514` | both codes | PASS |
+| 7 | Duplicate posting identity rejected | integration test | `23505` | `23505` | PASS |
+| 8 | Per-store sequence unique, per-store only | integration test | `23505`, then success | rejected in same store, accepted in another | PASS |
+| 9 | Money is exact 64-bit `BIGINT` | integration test + `information_schema` | 11 money/sequence columns, all `bigint`; exact round-trip | `9007199254740993` returned unchanged | PASS |
+| 10 | Over-return rejected | integration tests | `23514` x2 | quantity and amount both rejected | PASS |
+| 11 | Negative sale amount and unknown status rejected | integration test | `23514` x2 | both rejected | PASS |
+| 12 | Inverted business day rejected | integration test | `23514` | `23514` | PASS |
+| 13 | One close record per store/day, existing day only | integration test | success, `23505`, `23503` | exactly that | PASS |
+| 14 | Totals unique per generation/store/day/currency | integration test | `23505` on duplicate | `23505` | PASS |
+| 15 | Active pointer and snapshot uniqueness | integration tests | `23503`, `23505` | both codes | PASS |
+| 16 | Unknown generation status rejected | integration test | `23514` | `23514` | PASS |
+| 17 | Full suite | `npm test` | all pass | `Test Files 8 passed (8)`, `Tests 71 passed (71)` | PASS |
+| 18 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| Five failing tests on the first run | Three assertions expected `undefined` from `pool.query` (it resolves a `Result`); the money-column count was miscounted as 13 instead of 11; the other-store posting reused a line key already used for the same event, so the identity constraint fired instead of the sequence rule | Asserted `rowCount`, corrected the count to 11, gave the other-store posting its own line key; suite then passed 71/71 |
+
+No test was skipped: the third database suite would have printed a skip warning and the total would have been 57.
+
 ---
 
 ## H. Git development history
@@ -1564,7 +1727,8 @@ No test was skipped: the two database suites would have printed a skip warning a
 | T007 environment validation | `chore/strict-typescript` | `f139489 Add environment configuration validation` | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T008 structured logging | `chore/strict-typescript` | `Add structured application logging` (single commit) | `src/shared/logging/{log-levels.ts,logger.ts,logger.test.ts}`, `src/bootstrap/config/app-config.ts`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T009 PostgreSQL service, pool and migration runner | `chore/strict-typescript` | `Add PostgreSQL service and migration runner` (single commit, `b2c2ac8`) | `compose.yaml`, `src/shared/db/{database.ts,migrations.ts}` plus their tests, `src/bootstrap/{database.ts,migrate.ts,database.test.ts}`, `src/bootstrap/config/app-config.ts` and test, `.env.example`, `package.json`, `package-lock.json`, `migrations/README.md`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T011 financial, sales and projection schema | `chore/strict-typescript` | `Add financial sales and projection schema` (single commit) | `migrations/20261204130000_create_financial_sales_projection_schema.sql`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit, `54808a6`) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -1711,3 +1875,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T008 completed: added the shared Pino logger with JSON output, request/correlation child loggers, path-based redaction, 9 tests, and the T008 record including the typecheck-only defect that tests could not catch. |
 | 2026-12-04 | T009 completed: added the PostgreSQL 18.7 Compose service, the bounded pool with transactions/health/idempotent shutdown, the timestamped SQL runner with `schema_migrations`, an advisory lock and checksum immutability, the migration CLI, 21 new tests (8 against real PostgreSQL), and the T009 record with container, durability and CLI evidence. |
 | 2026-12-04 | T010 completed: added the core POS event-storage migration (stores, terminals, batches, immutable events, processing state, dependencies, indexes), the shared scratch-database harness, 12 schema constraint tests, and replaced the log's stale "no database" section with the implemented schema inventory and enforcement map. |
+| 2026-12-04 | T011 completed: added the financial, sales and projection migration (10 tables, bigint money, posting identity and per-store sequence rules), 14 constraint tests, the updated schema/invariant documentation, and corrected the false `attempts >= 0` claim in the T010 schema table. |
