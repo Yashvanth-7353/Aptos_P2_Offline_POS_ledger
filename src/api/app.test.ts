@@ -2,12 +2,23 @@ import { Writable } from 'node:stream';
 
 import { describe, expect, it } from 'vitest';
 
+import type { IngestionDependencies } from './app.js';
 import type { DatabaseHealth } from '../shared/db/database.js';
 import { createLogger } from '../shared/logging/logger.js';
 import { buildApp } from './app.js';
 import type { AuthenticatedTerminal, TerminalAuthenticator } from './terminal-authenticator.js';
 
 const TERMINAL: AuthenticatedTerminal = { terminalId: 'TERMINAL-A', storeId: 'STORE-1' };
+
+const INGESTION: IngestionDependencies = {
+  repository: {
+    acceptBatch: () => Promise.reject(new Error('ingestion is not used in this suite')),
+    getBatch: () => Promise.reject(new Error('ingestion is not used in this suite')),
+    getEvent: () => Promise.reject(new Error('ingestion is not used in this suite')),
+  },
+  batchMaxEvents: 10,
+  batchMaxBytes: 4_096,
+};
 
 function capturingLogger(): { logger: ReturnType<typeof createLogger>; output: string[] } {
   const output: string[] = [];
@@ -38,6 +49,7 @@ function appWith(health: DatabaseHealth): {
       logger,
       authenticator,
       database: { checkHealth: () => Promise.resolve(health) },
+      ingestion: INGESTION,
     }),
     output,
   };

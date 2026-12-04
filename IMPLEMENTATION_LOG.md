@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015) and the Fastify API with terminal authentication (T016) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **174 tests pass**, including 51 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016) and idempotent batch ingestion (T017) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **203 tests pass**, including 59 integration tests that ran against a real PostgreSQL server.
 
-The API is runnable locally and in Compose. There is no worker, no runnable POS simulator process and no private ingestion route yet. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
+The API is runnable locally and in Compose and accepts terminal batches. There is no worker and no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
 ---
 
@@ -35,12 +35,12 @@ The API is runnable locally and in Compose. There is no worker, no runnable POS 
 
 | Item | State |
 |---|---|
-| Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016 |
-| Current task ID | None in progress. Next task is **T017** — Implement the complete idempotent batch-ingestion API |
-| Remaining major tasks | T017–T032 (Phases 3–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200 and `/health/ready` reports the database round trip. There is no worker and no runnable POS simulator process. 174 tests pass. |
-| Test status | Vitest; 174 tests in 21 files, all passing headlessly. 123 are unit tests, including 22 against throw-away SQLite files; 51 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Current development phase | Phase 3 — Central API and durable ingestion |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017 |
+| Current task ID | None in progress. Next task is **T018** — Implement the background worker and atomic batch-processing lifecycle |
+| Remaining major tasks | T018–T032 (Phases 4–10 of `TODO.md`) |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. There is no worker and no runnable POS simulator process. 203 tests pass. |
+| Test status | Vitest; 203 tests in 24 files, all passing headlessly. 144 are unit tests, including 22 against throw-away SQLite files; 59 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion) that create and drop their own throw-away database. One race test runs two independent pools to model two API instances. No replay or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -69,6 +69,8 @@ The API is runnable locally and in Compose. There is no worker, no runnable POS 
 
 20. **Fastify API with terminal authentication** (`src/api/app.ts`, `src/api/terminal-auth.ts`, `src/api/terminal-authenticator.ts`, `src/bootstrap/api.ts`, `src/main.ts`, `Dockerfile`, `.dockerignore`) — one Fastify instance with the shared Pino logger, server-assigned request IDs, `/health/live` and a `/health/ready` that returns 503 `DATABASE_UNAVAILABLE` when PostgreSQL is unreachable, a stable error handler, and bearer authentication that looks up `sha256(token)` in `terminals`, rejects unknown/revoked terminals and inactive stores, and rejects a valid terminal reading another store. The API runs locally and as the Compose `api` service; 17 new tests (5 app, 5 preHandler, 7 real-PostgreSQL authentication).
 
+21. **Idempotent batch ingestion** (`src/modules/ingestion/**`, `src/api/ingestion-routes.ts`) — validates the envelope, every event schema, event-count and canonical-byte bounds, and duplicate event IDs/terminal sequences before opening a connection; derives the store from the authenticated terminal; commits the batch, immutable events and `RECEIVED` processing states in one transaction; treats an identical retry as a duplicate and a changed payload under a used batch or event ID as a conflict; serves batch status counts and immutable event inspection scoped to the terminal's store. Verified with 29 tests (9 domain, 12 HTTP, 8 real-PostgreSQL) and an end-to-end HTTP run against a throw-away database.
+
 No user-facing product feature exists yet.
 
 ### A.3 Partially implemented features
@@ -81,11 +83,11 @@ Every task that has been started (T001–T012) is complete; nothing is half-impl
 
 ### A.4 Not yet implemented
 
-Everything the product requires: the batch ingestion API (the API process and terminal authentication exist), duplicate/conflict idempotency, the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
+Everything the product requires: idempotent domain processing (batch acceptance idempotency exists), the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, and `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health endpoints. There is no worker, no simulator process and no private product route yet. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, and `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints. There is no worker and no simulator process. Section J lists exactly what can be executed today.
 
 ---
 
@@ -124,6 +126,8 @@ Aptos/P2
 │   │   ├── README.md             HTTP adapter boundary — IMPLEMENTED
 │   │   ├── app.ts                Fastify app, health routes, error mapping — IMPLEMENTED
 │   │   ├── app.test.ts           5 health/request-ID/log tests — IMPLEMENTED
+│   │   ├── ingestion-routes.ts   Batch acceptance, batch status, event inspection — IMPLEMENTED
+│   │   ├── ingestion-routes.test.ts  12 HTTP contract tests — IMPLEMENTED
 │   │   ├── terminal-auth.ts      Authenticating preHandler + store check — IMPLEMENTED
 │   │   ├── terminal-auth.test.ts 5 preHandler tests — IMPLEMENTED
 │   │   ├── terminal-authenticator.ts  Bearer hash lookup and status checks — IMPLEMENTED
@@ -139,6 +143,16 @@ Aptos/P2
 │   │       ├── app-config.ts        Environment schema + fail-fast loader — IMPLEMENTED
 │   │       └── app-config.test.ts   13 unit tests for the environment contract — IMPLEMENTED
 │   ├── modules/
+│   │   ├── ingestion/
+│   │   │   ├── README.md                       Module boundary and acceptance rules — IMPLEMENTED
+│   │   │   ├── domain/
+│   │   │   │   ├── batch-request.ts            Envelope/event validation and canonical payload — IMPLEMENTED
+│   │   │   │   └── batch-request.test.ts       9 validation unit tests — IMPLEMENTED
+│   │   │   ├── application/
+│   │   │   │   └── ingestion-repository.ts     Acceptance port and read models — IMPLEMENTED
+│   │   │   └── infrastructure/
+│   │   │       ├── postgres-ingestion-repository.ts    Atomic acceptance and queries — IMPLEMENTED
+│   │   │       └── postgres-ingestion.integration.test.ts  8 real-PostgreSQL tests — IMPLEMENTED
 │   │   └── simulator/
 │   │       ├── README.md                  Module boundary and durability rules — IMPLEMENTED
 │   │       ├── application/
@@ -1728,6 +1742,54 @@ Authentication: `Authorization: Bearer <token>`; the token is hashed with SHA-25
 
 ---
 
+### C.17 T017 — Idempotent batch-ingestion API
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+Durable acceptance of a terminal's batch: validate everything before touching the database, commit the batch identity, immutable events and initial processing states atomically, and answer retries and integrity conflicts with stable codes. Read-only status and inspection endpoints expose committed state.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §5.2 (batch and event schema, identity rules), §6.1–§6.3 (request, validation, acceptance transaction, responses), §8 (error codes), §9.3 invariants 1–2, ADR-004/ADR-006, and `TODO.md` T017.
+
+#### 3. Engineering problem being solved
+
+A terminal may resend a batch after a lost response, and a central API may receive the same identity on two replicas at once. Acceptance must therefore be idempotent at the database, not in process memory: a retry returns the committed state, a changed payload under a used ID is a conflict, and no partial batch survives a failed event.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/modules/ingestion/domain/batch-request.ts` | Envelope and event validation, duplicate identity checks, canonical payload |
+| `src/modules/ingestion/application/ingestion-repository.ts` | `IngestionRepository` port and read models |
+| `src/modules/ingestion/infrastructure/postgres-ingestion-repository.ts` | Transactional acceptance, batch status, event inspection |
+| `src/api/ingestion-routes.ts` | The three HTTP routes and store scoping |
+| `src/modules/ingestion/README.md` | Module boundary and rules |
+| 3 test files | 9 domain, 12 HTTP, 8 real-PostgreSQL tests |
+
+#### 5. Contracts
+
+`POST /api/v1/pos/events/batch` → `202` for a new durable batch, `200` for an identical retry, `409` `BATCH_ID_CONFLICT` or `EVENT_ID_PAYLOAD_CONFLICT`, `400` `VALIDATION_ERROR`, `401` without a credential. The store is never read from the request: the canonical payload is `{batchId, terminalId, storeId, events}` with the store from `terminals`. `payloadSha256` is computed on the server with the same canonical-JSON function the simulator uses; the simulator's formula reproduces the stored hash exactly.
+
+Every event is inserted with `ON CONFLICT (event_id) DO NOTHING`; when the row exists, its stored hash, terminal and store are compared with the request. A different hash rolls back the entire transaction. Terminal-sequence reuse by another event is `BUSINESS_RULE_VIOLATION` before the unique constraint can surface as a 500. Batch status is scoped to the authenticated terminal's store, so another store's batch or event is `404`, not `403`, and cannot be probed.
+
+`GET /api/v1/pos/batches/:batchId` reports stored/applied/pending/rejected/quarantined counts from `event_processing_state`; `GET /api/v1/pos/events/:eventId` returns the immutable envelope, processing state, dependency links in both directions and financial postings.
+
+#### 6. Actual results
+
+- End-to-end against a throw-away database: new batch `202` with `acceptedCount: 1`; identical retry `200` with `duplicateCount: 1`; changed payload under the same batch ID `409 BATCH_ID_CONFLICT`; changed payload under the same event ID `409 EVENT_ID_PAYLOAD_CONFLICT`; duplicate event in a new batch accepted with `acceptedCount: 0, duplicateCount: 1`; malformed amount `400` with `events.0.amountMinor`; no credential `401`. Afterwards the database held exactly two batches and one event; the conflicted batch and the malformed batch committed nothing.
+- The stored batch hash `4781f3fa…8e5e71` equals the hash the simulator's canonical formula produces for the same payload.
+- `npm test` → `Test Files 24 passed (24)`, `Tests 203 passed (203)`; `typecheck`, `lint`, `format:check` and `build` exit 0.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `TS2307` for every shared import in the new integration suite | The file sits one directory deeper than the existing suites, so `../../shared` was one level short | Imports use `../../../shared` |
+| Lint: unsafe `any` from `Reflect.get`, `Promise.reject(unknown)`, `expect.stringMatching` | The rules are type-aware and treat those values as `any` | Annotated the reflected value as `unknown`, typed the fake failure as `Error`, asserted the hash separately |
+
+---
+
 ### D.1 Current state
 
 PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
@@ -1908,8 +1970,11 @@ Atomicity between a local transaction and its outbox row is not a SQLite constra
 |---|---|---|
 | `GET /health/live` | Process liveness; no dependency checks | IMPLEMENTED (T016) |
 | `GET /health/ready` | Readiness: `SELECT 1` against PostgreSQL; 503 `DATABASE_UNAVAILABLE` when it fails | IMPLEMENTED (T016) |
+| `POST /api/v1/pos/events/batch` | Durable, idempotent batch acceptance (202 new, 200 retry) | IMPLEMENTED (T017) |
+| `GET /api/v1/pos/batches/:batchId` | Batch state and processing counts | IMPLEMENTED (T017) |
+| `GET /api/v1/pos/events/:eventId` | Immutable event envelope, state, dependencies, postings | IMPLEMENTED (T017) |
 
-Terminal authentication is not an endpoint. `requireTerminal(authenticator)` is the preHandler that private routes attach (`src/api/terminal-auth.ts`); until T017 adds the first private route it is exercised by a probe route in `terminal-auth.test.ts` mounted on the production app.
+Every ingestion route requires a terminal bearer credential and is scoped to that terminal's registered store. Validation and conflict codes are listed in C.17.
 
 ### E.2 Planned endpoints (NOT implemented)
 
@@ -1917,9 +1982,6 @@ Specified in `STACK.md` §6; listed so the contract is discoverable and its abse
 
 | Method and path | Purpose | TODO | Status |
 |---|---|---|---|
-| `POST /api/v1/pos/events/batch` | Durable batch acceptance | T017 | NOT IMPLEMENTED |
-| `GET /api/v1/pos/batches/:batchId` | Batch status and counts | T017 | NOT IMPLEMENTED |
-| `GET /api/v1/pos/events/:eventId` | Immutable event inspection | T017 | NOT IMPLEMENTED |
 | `GET /api/v1/stores/:storeId/daily-totals` | Store-day totals from active generation | T022 | NOT IMPLEMENTED |
 | `GET /api/v1/stores/:storeId/adjustments` | Late adjustments with original day links | T022 | NOT IMPLEMENTED |
 | `POST /api/v1/gift-cards/:cardId/leases` | Issue bounded offline lease | T024 | NOT IMPLEMENTED |
@@ -1935,12 +1997,12 @@ Specified in `STACK.md` §6; listed so the contract is discoverable and its abse
 
 ### F.1 Status of every P2 domain
 
-No P2 business domain is implemented. Recording them individually prevents the false impression that "architecture is designed" equals "logic exists".
+No P2 financial, gift-card or loyalty effect is implemented. Recording them individually prevents the false impression that "architecture is designed" equals "logic exists".
 
 | Domain | Required behaviour (summary) | Status |
 |---|---|---|
-| POS event ingestion | Validate batches, persist immutable events, classify duplicates/conflicts | NOT IMPLEMENTED |
-| Duplicate detection and idempotency | Same event ID + hash = no second effect; different hash = conflict | NOT IMPLEMENTED |
+| POS event ingestion | Validate batches, persist immutable events, classify duplicates/conflicts | IMPLEMENTED (T017) |
+| Duplicate detection and idempotency | Same event ID + hash = no second effect; different hash = conflict | IMPLEMENTED for acceptance (T017); domain effects follow T019+ |
 | Sale processing | Sale aggregate and line identities, idempotent creation | NOT IMPLEMENTED |
 | Return processing | Cumulative quantity/amount caps, compensating posting | NOT IMPLEMENTED |
 | Void processing | Single void per sale; zero net effect or one reversal | NOT IMPLEMENTED |
@@ -2273,6 +2335,27 @@ No test was skipped: the uploader suites used real SQLite files and a fake trans
 
 No test was skipped: the authentication suite created a scratch database and the app tests used `inject` against the production app.
 
+### G.19 T017 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command / test | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | New batch commits batch, events and state | integration test | `created`, 2 accepted, 2 `RECEIVED` | exactly that | PASS |
+| 2 | Identical retry writes nothing | integration test | `created: false`, one batch, one event | exactly that | PASS |
+| 3 | Same batch ID, different hash | integration test + HTTP | `BATCH_ID_CONFLICT` | 409, original unchanged | PASS |
+| 4 | Same event ID and hash in a new batch | integration test | duplicate, no second event | accepted 0 / duplicate 1; event keeps its original batch | PASS |
+| 5 | Same event ID, different hash | integration test + HTTP | `EVENT_ID_PAYLOAD_CONFLICT`, whole batch rolled back | 409; batch absent from the database | PASS |
+| 6 | Terminal sequence reused by another event | integration test | `BUSINESS_RULE_VIOLATION`, rollback | 422; batch absent | PASS |
+| 7 | Two API instances race the same batch | integration test (two pools) | one durable batch | one `created`, one retry; 1 batch, 2 events | PASS |
+| 8 | Malformed batch commits no rows | HTTP + SQL | 400 and zero rows | `events.0.amountMinor`; malformed batch absent, totals unchanged | PASS |
+| 9 | Event-count and byte bounds | domain and HTTP tests | rejected at the bound | 1-event limit and 513-byte body both rejected | PASS |
+| 10 | Batch/event reads are store-scoped | integration test | other store sees nothing | `undefined` → 404 over HTTP | PASS |
+| 11 | Read routes report committed state | HTTP | status, counts, envelope, `RECEIVED` | exactly that | PASS |
+| 12 | Server hash equals the simulator's payload hash | `node` over the built modules | equal | `4781f3fa…8e5e71` both ways | PASS |
+| 13 | Full suite | `npm test` | all pass | `Test Files 24 passed (24)`, `Tests 203 passed (203)` | PASS |
+| 14 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: the ingestion suite created a scratch database, and the HTTP checks ran against a separate throw-away database that was dropped afterwards.
+
 ---
 
 ## H. Git development history
@@ -2300,6 +2383,7 @@ No test was skipped: the authentication suite created a scratch database and the
 | T014 simulator local store | `chore/strict-typescript` | `Add simulator terminal-local store` (single commit) | `src/modules/simulator/**`, `src/README.md`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T015 offline batch upload | `chore/strict-typescript` | `Add simulator offline batch upload` (single commit, also carries the T014 tightening) | `src/modules/simulator/{application,domain}/**`, `src/modules/simulator/infrastructure/{local-event-store.ts,local-event-store.test.ts,local-migrations.ts,local-outbox-repository.ts}`, `src/modules/simulator/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T016 Fastify API and authentication | `chore/strict-typescript` | `Add Fastify API and terminal authentication` (single commit) | `src/api/{app.ts,app.test.ts,terminal-auth.ts,terminal-auth.test.ts,terminal-authenticator.ts,terminal-authenticator.integration.test.ts}`, `src/bootstrap/api.ts`, `src/main.ts`, `Dockerfile`, `.dockerignore`, `compose.yaml`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T017 idempotent batch ingestion | `chore/strict-typescript` | `Add idempotent batch ingestion API` (single commit) | `src/modules/ingestion/**`, `src/api/{ingestion-routes.ts,ingestion-routes.test.ts,app.ts,app.test.ts,terminal-auth.test.ts}`, `src/bootstrap/api.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -2327,11 +2411,11 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 |---|---|---|
 | Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
 | Pool and migration code is exercised by tests, the migration CLI and the API process | Expected | The API creates, health-checks and closes its own pool; a long-running worker is T018 |
-| Batch bounds are not yet consumed by the API | Expected | Consumed by ingestion (T017) |
+
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |
 | No runnable `pos-simulator` process, concrete HTTP transport or Compose service yet | Expected | The uploader depends on an injected transport; T017 provides the ingestion API, and T032 starts the process |
-| No private product route yet | Expected | `requireTerminal` is complete and tested; T017 attaches it to the ingestion route. Compose exposes only `api` and `postgres` |
+| Batch acceptance has no rate limiting | Gaps | A terminal can submit bounded batches as fast as it likes; `RATE_LIMITED` exists but is unused until a limiter is added |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; the Docker/CI build starts from a clean tree (T032) |
@@ -2404,6 +2488,13 @@ npm run api
 curl -s http://127.0.0.1:3001/health/live
 curl -s http://127.0.0.1:3001/health/ready
 
+# submit a batch (a registered terminal token and store are required first)
+curl -s -X POST http://127.0.0.1:3001/api/v1/pos/events/batch \
+  -H 'authorization: Bearer <terminal-token>' -H 'content-type: application/json' \
+  --data-binary @batch.json
+curl -s -H 'authorization: Bearer <terminal-token>' \
+  http://127.0.0.1:3001/api/v1/pos/batches/<batch-id>
+
 # build, start, inspect and stop the API container
 docker compose build api
 docker compose up -d api
@@ -2467,4 +2558,5 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
 | 2026-12-04 | T014 completed: added the simulator's terminal-local SQLite store (four versioned migrations, WAL/foreign-key/FULL-sync settings, a newer-schema guard, and the atomic local transaction + sequence + outbox write with retry identity); 9 tests. Fixed a real handle leak on a refused migration and an offset-sensitive lease check. Documented the local schema and its invariants in D.10, and recorded that the shared layer now has concrete primitives in `src/README.md`. |
 | 2026-12-04 | T014 tightened and T015 completed: a retry from another terminal or store is now rejected, and the lease expiry check rejects malformed timestamps that made `julianday` NULL. Added the offline uploader: online/offline mode, a batch identity and canonical payload hash persisted before the first send, event/byte bounds, bounded jittered backoff, and acknowledgement only after the transport confirmed durable acceptance; 12 new tests. Documented C.15, G.17 and the uploader contracts, and amended the D.10 lease row. |
+| 2026-12-04 | T017 completed: added the ingestion module and its three routes — validation before persistence, canonical server-side payload hash, atomic batch/event/state insertion, retry and conflict identity rules, store-scoped status and inspection — with 29 tests and an end-to-end HTTP verification against a throw-away database. Documented C.17, E.1, G.19 and the run commands. |
 | 2026-12-04 | T016 completed: added the Fastify app with request IDs, liveness/readiness and one error mapping; bearer authentication against `terminals.token_hash` with active-terminal/store checks and a path-store match; the `api` role entry point and graceful shutdown; and the Compose API image. 17 new tests. Fixed a Fastify 5 hook hang, an image build failure caused by native addon compilation, and two type/lint mismatches. Documented C.16, E.1, G.18 and the run commands. |

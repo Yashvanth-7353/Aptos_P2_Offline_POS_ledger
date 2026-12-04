@@ -8,7 +8,7 @@ src/
 ├── bootstrap/     composition root: reads config, builds concrete dependencies, injects them
 ├── shared/        cross-cutting primitives with no business module ownership
 ├── modules/       business modules; each owns its own domain/application/infrastructure/api layers
-├── api/           HTTP adapter: Fastify instance, health routes, terminal authentication, error mapping
+├── api/           HTTP adapter: Fastify instance, health and ingestion routes, terminal authentication, error mapping
 ├── workers/       background process entry points (batch processor, day close, rebuild)
 └── main.ts        process entry point: selects a role and delegates to bootstrap
 ```
@@ -40,6 +40,8 @@ these primitives; a primitive must not import a module, a repository, `pg` or Fa
 
 `api/error-response.ts` is the only place that knows HTTP statuses: it maps a typed error to a
 stable status and public body and never echoes an unexpected error's message, SQL or stack.
+`api/ingestion-routes.ts` is the transport for the ingestion module: it authenticates, derives the
+store from the terminal and delegates validation and persistence.
 
 `shared/db/` holds the process-wide `pg` pool and transaction helper (`database.ts`) and the single
 versioned SQL migration runner (`migrations.ts`). Concrete repositories live in their module's
@@ -55,9 +57,13 @@ Modules are created with their first real implementation, not in advance. Planne
 `voids`, `business-days`, `accounting`, `gift-cards`, `loyalty`, `projections`, `reconciliation`,
 `simulator`.
 
+`ingestion` owns batch acceptance: request validation, the canonical payload hash, atomic
+persistence of the batch, events and initial processing state, retry/conflict identity, and the
+store-scoped read views. It is wired into the API by `bootstrap/api.ts`.
+
 `simulator` owns the terminal-local SQLite database, its migrations and the durable local
 transaction-plus-outbox write. The runnable `pos-simulator` process (offline mode, batch upload,
-Compose service) is added with T015 and T032; it consumes this module, not the reverse.
+Compose service) is added with T032; it consumes this module, not the reverse.
 
 Each module grows the subdirectories it actually needs (`domain`, `application`,
 `infrastructure`, `api`). A module does not have to own all four.

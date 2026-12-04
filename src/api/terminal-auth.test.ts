@@ -14,6 +14,15 @@ function createApp(authenticate: (token: string) => Promise<AuthenticatedTermina
     logger: createLogger({ level: 'silent', environment: 'test' }),
     authenticator,
     database: { checkHealth: () => Promise.resolve({ ok: true, latencyMs: 1 }) },
+    ingestion: {
+      repository: {
+        acceptBatch: () => Promise.reject(new Error('ingestion is not used in this suite')),
+        getBatch: () => Promise.reject(new Error('ingestion is not used in this suite')),
+        getEvent: () => Promise.reject(new Error('ingestion is not used in this suite')),
+      },
+      batchMaxEvents: 10,
+      batchMaxBytes: 4_096,
+    },
   });
 
   app.get(
