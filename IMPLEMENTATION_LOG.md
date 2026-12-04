@@ -23,7 +23,7 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008) and the complete database schema (T009–T012) are done; the shared domain primitives (T013) and the simulator's terminal-local SQLite store (T014) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **144 tests pass**, including 44 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008) and the complete database schema (T009–T012) are done; the shared domain primitives (T013) and the simulator's terminal-local store with its offline batch uploader (T014–T015) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **157 tests pass**, including 44 integration tests that ran against a real PostgreSQL server.
 
 There is still no runnable product: no HTTP server, no worker and no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts`, `modules/simulator/*`, `bootstrap/config/app-config.ts`, `bootstrap/database.ts`, and the migration CLI entry point.
 
@@ -36,11 +36,11 @@ There is still no runnable product: no HTTP server, no worker and no runnable PO
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014 |
-| Current task ID | None in progress. Next task is **T015** — Implement offline operation and reliable batch upload |
-| Remaining major tasks | T015–T032 (Phases 2–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (144 tests); there is no HTTP server, no worker, and no runnable simulator process. |
-| Test status | Vitest; 144 tests in 16 files, all passing headlessly. 100 are unit tests, including 9 against a throw-away SQLite file; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015 |
+| Current task ID | None in progress. Next task is **T016** — Start the Fastify API and secure terminal access |
+| Remaining major tasks | T016–T032 (Phases 3–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (157 tests); there is no HTTP server, no worker, and no runnable simulator process. |
+| Test status | Vitest; 157 tests in 18 files, all passing headlessly. 113 are unit tests, including 22 against throw-away SQLite files; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -64,7 +64,8 @@ There is still no runnable product: no HTTP server, no worker and no runnable PO
 15. **Financial, sales and projection schema** (`migrations/20261204130000_create_financial_sales_projection_schema.sql`) — sale and sale-line aggregates with cumulative-return caps, immutable financial postings linked to their source event and both business days, business-day and close records, projection generations and the single active pointer, store-day totals keyed by generation/store/day/currency, per-store sequence offsets and snapshot metadata. All money is `BIGINT` minor units. Enforced by 14 integration tests against real PostgreSQL.
 16. **Gift-card and loyalty schema** (`migrations/20261204140000_create_giftcard_loyalty_schema.sql`) — signed card balances with a separate non-negative overdraft limit, leases that must be positive and expire after issue, redemptions and ledger entries keyed by their source event, loyalty operations keyed by their event, one counter component per customer/replica and one balance row per customer. Enforced by 10 integration tests against real PostgreSQL.
 17. **Shared domain primitives and contracts** (`src/shared/money/`, `src/shared/hashing/`, `src/shared/events/`, `src/shared/time/`, `src/shared/errors/`, `src/api/error-response.ts`) — an immutable `Money` with `bigint` minor units and a mandatory three-letter currency; canonical JSON plus SHA-256; versioned Zod schemas for all six event types with cross-field refinements and a canonical payload hash; a store-local 02:00 business-day calendar that uses the IANA zone and survives both DST transitions; and the 16 stable error codes with one HTTP mapping that never echoes an unexpected error. Enforced by 54 unit tests (9 money, 9 hashing, 15 event, 10 business-day, 4 error, 7 mapping).
-18. **Simulator terminal-local store** (`src/modules/simulator/infrastructure/`) — four ordered SQLite migrations recorded in `PRAGMA user_version`, a WAL database with foreign keys and `synchronous = FULL`, a migration guard that refuses a newer schema and closes its handle on failure, and an atomic write that stores the local transaction, allocates the per-terminal sequence and inserts the `PENDING` outbox row in one immediate transaction. A retry reuses the original event ID, sequence and hash; different content under the same ID is rejected without overwriting. Enforced by 9 tests against throw-away SQLite files.
+18. **Simulator terminal-local store** (`src/modules/simulator/infrastructure/`) — four ordered SQLite migrations recorded in `PRAGMA user_version`, a WAL database with foreign keys and `synchronous = FULL`, a migration guard that refuses a newer schema and closes its handle on failure, and an atomic write that stores the local transaction, allocates the per-terminal sequence and inserts the `PENDING` outbox row in one immediate transaction. A retry reuses the original event ID, sequence and hash but is rejected if it arrives from another terminal or store; different content under the same ID is rejected without overwriting. Enforced by 10 tests against throw-away SQLite files.
+19. **Simulator offline batch upload** (`src/modules/simulator/application/`, `domain/`) — an online/offline mode that sends nothing while disconnected; a batch formed once with a persisted `batch_id`, a canonical `payloadSha256` and a bounded event count and byte size; a bounded exponential retry with jitter and a persisted `next_attempt_at`; and acknowledgement only after the injected transport confirmed durable acceptance, so a lost response retries the identical batch. Enforced by 7 acceptance tests with a fake transport and 5 pure retry-policy tests.
 
 No user-facing product feature exists yet.
 
@@ -78,7 +79,7 @@ Every task that has been started (T001–T012) is complete; nothing is half-impl
 
 ### A.4 Not yet implemented
 
-Everything the product requires: the POS simulator process, its offline mode and batch upload (its durable local SQLite store exists), the batch ingestion API, duplicate/conflict idempotency, event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
+Everything the product requires: the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), the batch ingestion API, duplicate/conflict idempotency, event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
@@ -129,11 +130,20 @@ Aptos/P2
 │   ├── modules/
 │   │   └── simulator/
 │   │       ├── README.md                  Module boundary and durability rules — IMPLEMENTED
+│   │       ├── application/
+│   │       │   ├── batch-transport.ts      Upload port and durable acceptance — IMPLEMENTED
+│   │       │   ├── outbox-port.ts          Outbox port used by the uploader — IMPLEMENTED
+│   │       │   ├── batch-uploader.ts       Offline mode, stable batches, ack — IMPLEMENTED
+│   │       │   └── batch-uploader.test.ts  7 acceptance tests — IMPLEMENTED
+│   │       ├── domain/
+│   │       │   ├── retry-policy.ts         Bounded exponential backoff + jitter — IMPLEMENTED
+│   │       │   └── retry-policy.test.ts    5 unit tests — IMPLEMENTED
 │   │       └── infrastructure/
 │   │           ├── local-migrations.ts       4 ordered SQLite migrations — IMPLEMENTED
 │   │           ├── local-database.ts         WAL, FK, FULL sync, migration guard — IMPLEMENTED
 │   │           ├── local-event-store.ts      Atomic transaction + outbox write — IMPLEMENTED
-│   │           └── local-event-store.test.ts 9 acceptance tests — IMPLEMENTED
+│   │           ├── local-outbox-repository.ts Batch selection, trim, ack — IMPLEMENTED
+│   │           └── local-event-store.test.ts 10 acceptance tests — IMPLEMENTED
 │   ├── shared/
 │   │   ├── db/
 │   │   │   ├── database.ts          Bounded pool, transactions, health, idempotent close — IMPLEMENTED
@@ -1526,6 +1536,8 @@ Each primitive has a failure mode that is silent in ordinary code: float money l
 
 **Errors.** `APP_ERROR_CODES` is exactly the 16 `STACK.md` §8 codes. `DEPENDENCY_PENDING` maps to 409 because it is a processing state a caller may be waiting on. `INTERNAL_ERROR` and `DATABASE_UNAVAILABLE` always return fixed messages, and any unexpected error maps to `INTERNAL_ERROR` without its message, SQL or stack.
 
+**Retry identity.** `recordEvent` also compares the stored terminal and store: the same event ID from a different terminal or store is `EVENT_ID_PAYLOAD_CONFLICT` even when the payload matches, because the identity belongs to the terminal that created it.
+
 #### 6. Actual results
 
 - `npm test` → `Test Files 15 passed (15)`, `Tests 135 passed (135)`: 91 unit and 44 real-PostgreSQL integration tests.
@@ -1601,6 +1613,55 @@ Migration guard: versions must be exactly 1..n in order; `PRAGMA user_version` r
 | An offset-comparison bug in the lease check | The first draft compared the timestamps as text, which accepts an expired lease when the two offsets differ | The check uses `julianday()`, which parses the ISO offset; a test covers `+05:30` |
 
 All three were defects in the new code or its tests, not in the database.
+
+---
+
+### C.15 T015 — Offline operation and reliable batch upload
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The upload half of the simulated terminal: work offline without losing events, then send bounded batches in which every retry carries the same batch identity and payload, and acknowledge an event only after the central API durably accepted it.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.2 (upload under at-least-once with stable event IDs) and §6.1 (batch limits), `PROJECT.md` §7.2 (idempotent effects) and §7.6 (batch semantics), ADR-004 (durable local outbox) and ADR-006 (exactly-once effects with retries), and `TODO.md` T015.
+
+#### 3. Engineering problem being solved
+
+A naive uploader loses data in three ways: it deletes the outbox row when the request is sent, re-groups pending events into a different batch on retry, or hammers a recovering API with immediate retries. The uploader instead keeps every row until durable acceptance, persists the batch ID before the first send, and schedules a bounded jittered retry that a tight caller loop cannot bypass.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/modules/simulator/domain/retry-policy.ts` | `retryDelayMs` with injected random source |
+| `src/modules/simulator/domain/retry-policy.test.ts` | 5 unit tests |
+| `src/modules/simulator/application/batch-transport.ts` | `BatchSubmission`, `BatchAcceptance`, `BatchTransport` port |
+| `src/modules/simulator/application/outbox-port.ts` | `OutboxPort` so the use case does not import SQLite |
+| `src/modules/simulator/application/batch-uploader.ts` | `BatchUploader`, `UploadOutcome` |
+| `src/modules/simulator/application/batch-uploader.test.ts` | 7 acceptance tests with a fake transport |
+| `src/modules/simulator/infrastructure/local-outbox-repository.ts` | Batch selection, trim, acknowledgement and failure statements |
+
+#### 5. Contracts
+
+`BatchUploader` constructor: `(outbox: OutboxPort, transport: BatchTransport, now: () => Date, options)`. Defaults: 200 events, 262,144 bytes, 1 s base delay, 300 s ceiling, 0.2 jitter. `uploadNextBatch()` returns `OFFLINE`, `IDLE`, `ACKNOWLEDGED` or `SCHEDULED`; at most one batch is attempted per call.
+
+Selection runs in one immediate transaction: the earliest sendable `PENDING` row (next attempt due or unset) determines the batch. If it already has a `batch_id`, exactly that batch is reused; otherwise a new UUID is assigned to at most `maxEvents` earliest rows of that terminal and store. The uploader then trims by canonical payload bytes *before sending* and returns excluded rows to the unbatched pool, so a retried batch never changes membership. The payload is `{batchId, terminalId, storeId, events}` and `payloadSha256` is its canonical hash; events are re-validated from stored canonical JSON.
+
+On `send` rejection, `attempt_count` is incremented, `last_error_code` recorded and `next_attempt_at` set from `retryDelayMs(maxAttempt + 1)`; rows stay `PENDING`, so a conflict is surfaced, never dropped. A succeeded send marks the batch `ACKNOWLEDGED` with the API's `acknowledgedAt`; nothing is acknowledged before that resolve.
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/simulator` → 22 passed in 3 files (5 retry, 7 upload, 10 store).
+- `npm test` → `Test Files 18 passed (18)`, `Tests 157 passed (157)`: 113 unit and 44 real-PostgreSQL integration tests.
+- `typecheck`, `lint`, `format:check`, `build` exit 0.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| Every upload test failed with `SqliteError: ambiguous column name: event_id` | Both joined tables have `event_id`, and the select list did not qualify it | Columns are selected through the `o` and `t` aliases |
+| Typecheck: `Cannot find name 'OutboxBatchCandidate'` and lint "redundant type" | The repository imported `OutboxEvent` and `OutboxPort` but not the batch type | Added the import from the application port |
 
 ---
 
@@ -1767,8 +1828,10 @@ The simulator's database is a separate store with its own schema; it is not a mi
 | Only the three upload states are storable, and attempts cannot be negative | `CHECK` on `status` and `attempt_count >= 0` |
 | A sequence row starts at 1 and never goes backwards | `CHECK (last_sequence >= 1)` |
 | A lease never authorizes zero or a negative amount | `CHECK (authorized_minor > '0')`, valid because canonical non-negative decimal strings place zero at `'0'` and negatives below it |
-| A lease never expires at or before its issue | `CHECK (julianday(expires_at) > julianday(issued_at))`, which parses the explicit ISO offset; a text comparison would accept an expired lease when the offsets differ |
+| A lease never expires at or before its issue | `CHECK` requires both `julianday()` values to be non-NULL and the expiry to be later. Without the NULL guard a malformed timestamp yields NULL and the CHECK passes; `julianday` also parses the explicit ISO offset, which a text comparison would not |
 | Only the three lease states are storable | `CHECK` on `status` |
+| An outbox batch can be acknowledged or retried by identity | `idx_event_outbox_batch_id` |
+| A retry belongs to the terminal and store that created the event | `LocalEventStore.recordEvent` comparison; the columns are also available for a future SQL check |
 
 Atomicity between a local transaction and its outbox row is not a SQLite constraint; it is the immediate transaction in `LocalEventStore.recordEvent`. `foreign_keys = ON` is required because SQLite accepts dangling references by default, unlike PostgreSQL.
 
@@ -2097,11 +2160,30 @@ No test was skipped: the four database suites report actual execution against Po
 | 6 | Sequences are per terminal | unit test | `1,2` then `1` | exactly that | PASS |
 | 7 | Fresh database applies every migration once | unit test | version 4, four tables | version 4; reopening is a no-op | PASS |
 | 8 | Newer database refused and handle released | unit test | `VALIDATION_ERROR`, file deletable | refused; Windows cleanup then succeeded | PASS |
-| 9 | Lease state checks | unit test | zero and expired rejected | `CHECK constraint failed` for both, including a `+05:30` expiry | PASS |
-| 10 | Full suite | `npm test` | all pass | `Test Files 16 passed (16)`, `Tests 144 passed (144)` | PASS |
-| 11 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+| 9 | Retry from another terminal or store rejected | unit test | `EVENT_ID_PAYLOAD_CONFLICT` | rejected; one local transaction remains | PASS |
+| 10 | Lease state checks | unit test | zero, expired and malformed rejected | `CHECK constraint failed` for all, including a `+05:30` expiry and `not-a-timestamp` | PASS |
+| 11 | Full suite | `npm test` | all pass | `Test Files 18 passed (18)`, `Tests 157 passed (157)` | PASS |
+| 12 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
 
 No test was skipped: the simulator suites ran against real SQLite files in the system temp directory and the database suites against PostgreSQL.
+
+### G.17 T015 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command / test | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Offline events survive a restart | acceptance test | 3 pending, no send | 3 pending before and after reopening the file | PASS |
+| 2 | Acknowledgement requires durable acceptance | acceptance test | acknowledged after resolve | `ACKNOWLEDGED`, one send, `acknowledged_at` set, still acknowledged after restart | PASS |
+| 3 | Lost response retries the identical batch | acceptance test | same batch ID/event IDs/hash | equal; 2 rows still pending with 1 attempt before the retry | PASS |
+| 4 | No immediate retry storm | acceptance test | second call is `IDLE` | `IDLE`, no second send before the delay | PASS |
+| 5 | Batch identity survives a restart | acceptance test | same batch ID and hash | equal | PASS |
+| 6 | Event-count bound | acceptance test | 2, 2, 1 with distinct batches | exactly that; all 5 original IDs sent once | PASS |
+| 7 | Byte bound | acceptance test | 1 event per batch, rest kept | acknowledged 1, then the next batch carries the remaining event | PASS |
+| 8 | Conflict is surfaced, not acknowledged | acceptance test | `SCHEDULED` with the code, rows pending | `EVENT_ID_PAYLOAD_CONFLICT`; 2 rows `PENDING` | PASS |
+| 9 | Backoff policy | 5 unit tests | doubles, caps, jitter bounded, min 1 ms, invalid attempt rejected | all pass | PASS |
+| 10 | Full suite | `npm test` | all pass | `Test Files 18 passed (18)`, `Tests 157 passed (157)` | PASS |
+| 11 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: the uploader suites used real SQLite files and a fake transport, and the database suites used PostgreSQL.
 
 ---
 
@@ -2128,6 +2210,7 @@ No test was skipped: the simulator suites ran against real SQLite files in the s
 | T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit, `54808a6`) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T013 shared domain primitives | `chore/strict-typescript` | `Add shared domain primitives and contracts` (single commit) | `src/shared/money/*`, `src/shared/hashing/*`, `src/shared/events/*`, `src/shared/time/*`, `src/shared/errors/*`, `src/api/error-response.ts` and their tests, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T014 simulator local store | `chore/strict-typescript` | `Add simulator terminal-local store` (single commit) | `src/modules/simulator/**`, `src/README.md`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T015 offline batch upload | `chore/strict-typescript` | `Add simulator offline batch upload` (single commit, also carries the T014 tightening) | `src/modules/simulator/{application,domain}/**`, `src/modules/simulator/infrastructure/{local-event-store.ts,local-event-store.test.ts,local-migrations.ts,local-outbox-repository.ts}`, `src/modules/simulator/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -2158,7 +2241,7 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API (T016), ingestion (T017) and the worker (T018) |
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |
-| No runnable `pos-simulator` process, offline mode or Compose service yet | Expected | T015 adds offline mode and batch upload and T032 starts it; until then `modules/simulator/` is exercised only by tests |
+| No runnable `pos-simulator` process, concrete HTTP transport or Compose service yet | Expected | The uploader depends on an injected transport; T016/T017 provide the API and its transport, and T032 starts the process |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; the Docker/CI build starts from a clean tree (T032) |
@@ -2280,3 +2363,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T012 completed: added the gift-card and loyalty migration (7 tables, signed balances, positive leases, event-keyed redemptions and ledger effects, per-replica components), 10 constraint tests, and fixed the stale task IDs in Section E.2 and Section I.3. |
 | 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
 | 2026-12-04 | T014 completed: added the simulator's terminal-local SQLite store (four versioned migrations, WAL/foreign-key/FULL-sync settings, a newer-schema guard, and the atomic local transaction + sequence + outbox write with retry identity); 9 tests. Fixed a real handle leak on a refused migration and an offset-sensitive lease check. Documented the local schema and its invariants in D.10, and recorded that the shared layer now has concrete primitives in `src/README.md`. |
+| 2026-12-04 | T014 tightened and T015 completed: a retry from another terminal or store is now rejected, and the lease expiry check rejects malformed timestamps that made `julianday` NULL. Added the offline uploader: online/offline mode, a batch identity and canonical payload hash persisted before the first send, event/byte bounds, bounded jittered backoff, and acknowledgement only after the transport confirmed durable acceptance; 12 new tests. Documented C.15, G.17 and the uploader contracts, and amended the D.10 lease row. |

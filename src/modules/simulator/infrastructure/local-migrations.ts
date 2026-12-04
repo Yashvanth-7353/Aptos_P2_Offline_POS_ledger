@@ -51,6 +51,9 @@ export const LOCAL_MIGRATIONS: readonly LocalMigration[] = [
 
       CREATE INDEX idx_event_outbox_status_created_at
         ON event_outbox (status, created_at);
+
+      CREATE INDEX idx_event_outbox_batch_id
+        ON event_outbox (batch_id);
     `,
   },
   {
@@ -82,7 +85,13 @@ export const LOCAL_MIGRATIONS: readonly LocalMigration[] = [
         -- with '-', so a lexical comparison is correct for the accepted format.
         -- julianday() parses ISO-8601 with an explicit offset, unlike a text comparison, which
         -- would accept an already-expired lease when the two timestamps use different offsets.
-        CHECK (julianday(expires_at) > julianday(issued_at))
+        -- The NULL guard matters: julianday('not-a-timestamp') is NULL, and a NULL CHECK result
+        -- does not fail, so without it a malformed timestamp would be stored as a valid lease.
+        CHECK (
+          julianday(issued_at) IS NOT NULL
+          AND julianday(expires_at) IS NOT NULL
+          AND julianday(expires_at) > julianday(issued_at)
+        )
       );
 
       CREATE INDEX idx_offline_leases_terminal_status

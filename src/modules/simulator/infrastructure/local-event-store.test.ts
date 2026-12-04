@@ -37,6 +37,7 @@ function databasePath(): string {
 interface DraftOverrides {
   readonly eventId?: string;
   readonly terminalId?: string;
+  readonly storeId?: string;
 }
 
 function saleDraft(
@@ -47,7 +48,7 @@ function saleDraft(
   return {
     eventId: overrides.eventId ?? randomUUID(),
     terminalId: overrides.terminalId ?? TERMINAL_A,
-    storeId: STORE,
+    storeId: overrides.storeId ?? STORE,
     schemaVersion: 1,
     eventType: 'sale',
     occurredAt: OCCURRED_AT,
@@ -157,6 +158,20 @@ describe('LocalEventStore', () => {
     expect(stored.event_json).toContain('"amountMinor":"1250"');
   });
 
+  it('rejects a retry that claims another terminal or store', () => {
+    const draft = saleDraft();
+    store.recordEvent(draft);
+
+    for (const overrides of [
+      { eventId: draft.eventId, terminalId: 'TERMINAL-B' },
+      { eventId: draft.eventId, storeId: 'STORE-2' },
+    ]) {
+      expect(() => store.recordEvent(saleDraft(overrides))).toThrow(AppError);
+    }
+
+    expect(countRows('local_transactions')).toBe(1);
+  });
+
   it('allocates an independent sequence per terminal', () => {
     const firstA = store.recordEvent(saleDraft());
     const secondA = store.recordEvent(saleDraft());
@@ -221,6 +236,23 @@ describe('LocalEventStore', () => {
         'ACTIVE',
       ),
     ).toThrow(/CHECK constraint failed/);
+
+    // A malformed timestamp yields a NULL `julianday`, which a CHECK would otherwise accept.
+    for (const malformed of ['not-a-timestamp', '2026-13-01T00:00:00.000Z']) {
+      expect(() =>
+        insert.run(
+          'LEASE-BAD',
+          'CARD-1',
+          TERMINAL_A,
+          'USD',
+          '2500',
+          '0',
+          malformed,
+          '2026-12-04T12:00:00.000Z',
+          'ACTIVE',
+        ),
+      ).toThrow(/CHECK constraint failed/);
+    }
 
     // 02:00+05:30 is 20:30Z on the previous day, so this lease has already expired.
     expect(() =>

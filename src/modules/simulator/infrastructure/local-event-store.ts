@@ -34,6 +34,8 @@ interface ExistingTransaction {
   readonly terminalSequence: bigint;
   readonly payloadSha256: string;
   readonly createdAt: string;
+  readonly terminalId: string;
+  readonly storeId: string;
 }
 
 interface SequenceRow {
@@ -41,7 +43,7 @@ interface SequenceRow {
 }
 
 const FIND_TRANSACTION_SQL = `
-  SELECT terminal_sequence, payload_sha256, created_at
+  SELECT terminal_sequence, payload_sha256, created_at, terminal_id, store_id
   FROM local_transactions
   WHERE event_id = ?
 `;
@@ -85,7 +87,7 @@ export class LocalEventStore {
       const existing = this.#findTransaction(eventDraft.eventId);
 
       if (existing !== undefined) {
-        return this.#rebuildExisting(eventDraft, existing);
+        return this.#rebuildExisting(eventDraft, existing, terminalId, storeId);
       }
 
       const sequence = this.#allocateSequence(terminalId);
@@ -119,7 +121,18 @@ export class LocalEventStore {
   #rebuildExisting(
     eventDraft: Omit<LocalEventDraft, 'terminalId' | 'storeId'>,
     existing: ExistingTransaction,
+    terminalId: string,
+    storeId: string,
   ): LocalEventRecord {
+    // The event identity belongs to the terminal and store that created it. A different terminal
+    // submitting the same ID is not a retry of that terminal's event, even if the payload matches.
+    if (existing.terminalId !== terminalId || existing.storeId !== storeId) {
+      throw new AppError(
+        'EVENT_ID_PAYLOAD_CONFLICT',
+        `Event ${eventDraft.eventId} is stored for terminal ${existing.terminalId} in store ${existing.storeId}`,
+      );
+    }
+
     const event = parsePosEvent({
       ...eventDraft,
       terminalSequence: existing.terminalSequence.toString(),
@@ -143,7 +156,13 @@ export class LocalEventStore {
 
   #findTransaction(eventId: string): ExistingTransaction | undefined {
     const row = this.#database.connection.prepare(FIND_TRANSACTION_SQL).get(eventId) as
-      | { terminal_sequence: bigint | number; payload_sha256: string; created_at: string }
+      | {
+          terminal_sequence: bigint | number;
+          payload_sha256: string;
+          created_at: string;
+          terminal_id: string;
+          store_id: string;
+        }
       | undefined;
 
     if (row === undefined) {
@@ -154,6 +173,8 @@ export class LocalEventStore {
       terminalSequence: BigInt(row.terminal_sequence),
       payloadSha256: row.payload_sha256,
       createdAt: row.created_at,
+      terminalId: row.terminal_id,
+      storeId: row.store_id,
     };
   }
 

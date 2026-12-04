@@ -13,9 +13,15 @@ The terminal-local simulator's durable store: one SQLite database per simulated 
 - Event payloads are validated with the shared `posEventSchema` before they are stored
   (`src/shared/events/pos-event.ts`), so the local store cannot accept an event the central API
   would reject.
+- Uploading is offline-first. While offline nothing is sent. Online, one bounded batch is sent per
+  attempt: its `batch_id` is persisted before the first send, its canonical `payloadSha256` identifies
+  the payload, and per-event rows become `ACKNOWLEDGED` only when the transport resolves, which means
+  the API durably accepted the batch. A failed send keeps every row `PENDING` and schedules a bounded
+  exponential retry with jitter (`domain/retry-policy.ts`).
 
 Dependencies: `better-sqlite3` and Node primitives, plus `shared/` value types. It must not import
-Fastify, `pg`, or a repository from another module. The `pos-simulator` process that calls this
-module (offline mode, batch upload, Compose) arrives with T015 and T032.
+Fastify, `pg`, or a repository from another module. The application layer depends on
+`BatchTransport` and `OutboxPort`, not on SQLite. The concrete HTTP transport and the runnable
+`pos-simulator` process arrive with T016/T017 and T032.
 
 This is a simulator, not a full POS application (`STACK.md` §1.2).
