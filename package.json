@@ -9,6 +9,7 @@
     "node": ">=24.0.0 <25.0.0"
   },
   "scripts": {
+    "api": "node --env-file-if-exists=.env dist/main.js api",
     "build": "tsc -p tsconfig.build.json",
     "db:migrate": "npm run build && node --env-file-if-exists=.env dist/bootstrap/migrate.js",
     "format": "prettier --write .",
@@ -36,6 +37,7 @@
   },
   "dependencies": {
     "better-sqlite3": "13.2.0",
+    "fastify": "5.12.8",
     "luxon": "3.7.2",
     "pg": "8.23.1",
     "pino": "10.4.0",

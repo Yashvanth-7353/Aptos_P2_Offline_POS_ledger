@@ -1,0 +1,12 @@
+# Build context exclusions. The image is built from source plus the lockfile; local databases,
+# secrets and generated output must never be sent to the daemon.
+.git
+.gitignore
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+*.log
+pos-simulator/data

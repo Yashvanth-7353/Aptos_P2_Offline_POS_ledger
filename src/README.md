@@ -8,7 +8,7 @@ src/
 ├── bootstrap/     composition root: reads config, builds concrete dependencies, injects them
 ├── shared/        cross-cutting primitives with no business module ownership
 ├── modules/       business modules; each owns its own domain/application/infrastructure/api layers
-├── api/           HTTP adapter: Fastify instance, route registration, error-to-response mapping
+├── api/           HTTP adapter: Fastify instance, health routes, terminal authentication, error mapping
 ├── workers/       background process entry points (batch processor, day close, rebuild)
 └── main.ts        process entry point: selects a role and delegates to bootstrap
 ```

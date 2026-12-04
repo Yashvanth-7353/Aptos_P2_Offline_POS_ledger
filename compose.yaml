@@ -1,8 +1,8 @@
 name: aptos-p2-pos-ledger
 
-# Development datastore only. Application services (api-a, api-b, worker, pos-simulator)
-# join this file in T032. Credentials are local placeholders that match `.env.example`;
-# a deployed environment supplies its own values.
+# Development environment. The API joins this file in T016; the second API replica, the
+# worker and the simulator join in T032. Credentials are local placeholders that match
+# `.env.example`; a deployed environment supplies its own values.
 services:
   postgres:
     # PostgreSQL 18.x. In 18+ the image stores data under /var/lib/postgresql/18/docker and
@@ -21,6 +21,39 @@ services:
     healthcheck:
       # $$ escapes Compose interpolation so the container shell expands its own variables.
       test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${POSTGRES_USER:-aptos}:${POSTGRES_PASSWORD:-aptos}@postgres:5432/${POSTGRES_DB:-aptos_p2}
+      API_HOST: 0.0.0.0
+      # Fixed inside the container; the published host port is configurable below.
+      API_PORT: 3001
+      TERMINAL_TOKEN_SECRET: ${TERMINAL_TOKEN_SECRET:-local-dev-terminal-token-secret-change-me}
+      LEASE_HMAC_SECRET: ${LEASE_HMAC_SECRET:-local-dev-lease-hmac-secret-change-me-32}
+    ports:
+      - '${API_PORT:-3001}:3001'
+    healthcheck:
+      # The image has no curl; Node itself can probe liveness.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
       interval: 5s
       timeout: 5s
       retries: 10

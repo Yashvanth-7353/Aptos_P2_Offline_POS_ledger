@@ -57,7 +57,8 @@
 
 ## Phase 3 — Central API and durable ingestion
 
-- [ ] **T016 — Start the Fastify API and secure terminal access.** Bootstrap Fastify with validated configuration, shared logger, database pool, request IDs, `/health/live` and `/health/ready`. Implement terminal bearer-token authentication using stored token hashes and verify terminal/store ownership. **Done when:** API starts locally and in Compose; liveness works; readiness fails when PostgreSQL is unavailable; unknown/revoked terminals and store mismatches are rejected; secrets are never logged.
+- [x] **T016 — Start the Fastify API and secure terminal access.** Bootstrap Fastify with validated configuration, shared logger, database pool, request IDs, `/health/live` and `/health/ready`. Implement terminal bearer-token authentication using stored token hashes and verify terminal/store ownership. **Done when:** API starts locally and in Compose; liveness works; readiness fails when PostgreSQL is unavailable; unknown/revoked terminals and store mismatches are rejected; secrets are never logged.
+  - **Evidence (2026-12-04, `chore/strict-typescript`):** `src/api/app.ts` builds the single Fastify instance with the shared logger, server-assigned UUID request IDs (`requestIdHeader: false`, echoed as `x-request-id`), `/health/live`, and `/health/ready` that runs `SELECT 1` and returns 503 `DATABASE_UNAVAILABLE` when PostgreSQL is unreachable; unexpected errors go through the stable error map and are logged, never returned. `terminal-authenticator.ts` hashes the bearer token with SHA-256 and matches `terminals.token_hash`, rejecting unknown or revoked terminals (401) and inactive stores (403); `terminal-auth.ts` exposes `requireTerminal`, which additionally rejects a `:storeId` that differs from the registered store (403). `bootstrap/api.ts` and `main.ts` compose and run the `api` role with graceful shutdown; the `Dockerfile` and Compose `api` service run the same process. Verified: local start answered live 200 `{"status":"ok"}` and ready 200 with `latencyMs: 20`, and readiness returned 503 when pointed at a closed PostgreSQL port; `docker compose up -d api` started healthy and answered live/ready 200 on port 3001; `npm test` → 174 passed in 21 files (51 real-PostgreSQL integration tests); `typecheck`, `lint`, `format:check` and `build` exit 0. Details in `IMPLEMENTATION_LOG.md` C.16 and G.18.
 - [ ] **T017 — Implement the complete idempotent batch-ingestion API.** Validate batch/event schemas, configured batch count/byte limits, timestamps, integer minor-unit amounts and payload hashes before persistence. In one database transaction, persist the batch, event identities, immutable events and initial processing states. Treat same batch/event ID plus same payload hash as a retry; treat the same ID with different content as a conflict/quarantine case. Implement batch-status and event-inspection endpoints. **Done when:** malformed batches commit no rows; database failure rolls back acceptance; duplicate requests across two API instances create one durable event/effect; changed payload under an existing ID is surfaced as conflict; read-only status/inspection endpoints report committed database state.
 
 ## Phase 4 — Central processing and sale/return/void accounting
@@ -182,14 +183,14 @@ Human review/approval needed: yes — review the T014 commit and approve any mer
 ```text
 Date: 2026-12-04
 Current branch: chore/strict-typescript
-Tasks completed: T014 tightened (retry ownership and malformed lease timestamps); T015 — offline operation and reliable batch upload.
-Commit(s) and push status: one commit, "Add simulator offline batch upload", pushed to origin/chore/strict-typescript.
-Tests/commands run and results: npx vitest run src/modules/simulator -> 22 passed in 3 files; npm test -> 157 passed in 18 files (44 real-PostgreSQL integration tests); typecheck, lint, format:check, build -> exit 0.
-Known failures or blockers: none for T015; the assessment deadline remains an unconfirmed human decision.
-Next task ID: T016 — Start the Fastify API and secure terminal access.
-Files changed: src/modules/simulator/{README.md,domain/{retry-policy.ts,retry-policy.test.ts},application/{batch-transport.ts,outbox-port.ts,batch-uploader.ts,batch-uploader.test.ts},infrastructure/{local-event-store.ts,local-event-store.test.ts,local-migrations.ts,local-outbox-repository.ts}}, TODO.md, IMPLEMENTATION_LOG.md.
+Tasks completed: T016 — Fastify API and secure terminal access.
+Commit(s) and push status: one commit, "Add Fastify API and terminal authentication", pushed to origin/chore/strict-typescript.
+Tests/commands run and results: npx vitest run src/api -> 24 passed in 4 files; npm test -> 174 passed in 21 files (51 real-PostgreSQL integration tests); typecheck, lint, format:check, build -> exit 0. Local API start: /health/live 200, /health/ready 200 (20 ms), readiness 503 DATABASE_UNAVAILABLE against a closed port, server-assigned UUID x-request-id. docker compose build api and up -d api: healthy, live/ready 200 on port 3001; container stopped afterwards.
+Known failures or blockers: none for T016. Fixed during the task: a two-argument Fastify onRequest hook that returned undefined hung every request (callback hook with done() now); the Alpine image failed to install better-sqlite3 without a compiler (node:24-slim plus --ignore-scripts). The assessment deadline remains an unconfirmed human decision.
+Next task ID: T017 — Implement the complete idempotent batch-ingestion API.
+Files changed: src/api/{app.ts,app.test.ts,terminal-auth.ts,terminal-auth.test.ts,terminal-authenticator.ts,terminal-authenticator.integration.test.ts}, src/bootstrap/api.ts, src/main.ts, src/README.md, Dockerfile, .dockerignore, compose.yaml, package.json, package-lock.json, TODO.md, IMPLEMENTATION_LOG.md.
 IMPLEMENTATION_LOG.md updated: yes
-Human review/approval needed: yes — review the T015 commit and approve any merge into main.
+Human review/approval needed: yes — review the T016 commit and approve any merge into main.
 ```
 
 ---

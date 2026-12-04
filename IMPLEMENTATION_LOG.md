@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008) and the complete database schema (T009–T012) are done; the shared domain primitives (T013) and the simulator's terminal-local store with its offline batch uploader (T014–T015) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **157 tests pass**, including 44 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015) and the Fastify API with terminal authentication (T016) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **174 tests pass**, including 51 integration tests that ran against a real PostgreSQL server.
 
-There is still no runnable product: no HTTP server, no worker and no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts`, `modules/simulator/*`, `bootstrap/config/app-config.ts`, `bootstrap/database.ts`, and the migration CLI entry point.
+The API is runnable locally and in Compose. There is no worker, no runnable POS simulator process and no private ingestion route yet. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
 ---
 
@@ -36,11 +36,11 @@ There is still no runnable product: no HTTP server, no worker and no runnable PO
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015 |
-| Current task ID | None in progress. Next task is **T016** — Start the Fastify API and secure terminal access |
-| Remaining major tasks | T016–T032 (Phases 3–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (157 tests); there is no HTTP server, no worker, and no runnable simulator process. |
-| Test status | Vitest; 157 tests in 18 files, all passing headlessly. 113 are unit tests, including 22 against throw-away SQLite files; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016 |
+| Current task ID | None in progress. Next task is **T017** — Implement the complete idempotent batch-ingestion API |
+| Remaining major tasks | T017–T032 (Phases 3–10 of `TODO.md`) |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200 and `/health/ready` reports the database round trip. There is no worker and no runnable POS simulator process. 174 tests pass. |
+| Test status | Vitest; 174 tests in 21 files, all passing headlessly. 123 are unit tests, including 22 against throw-away SQLite files; 51 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -67,6 +67,8 @@ There is still no runnable product: no HTTP server, no worker and no runnable PO
 18. **Simulator terminal-local store** (`src/modules/simulator/infrastructure/`) — four ordered SQLite migrations recorded in `PRAGMA user_version`, a WAL database with foreign keys and `synchronous = FULL`, a migration guard that refuses a newer schema and closes its handle on failure, and an atomic write that stores the local transaction, allocates the per-terminal sequence and inserts the `PENDING` outbox row in one immediate transaction. A retry reuses the original event ID, sequence and hash but is rejected if it arrives from another terminal or store; different content under the same ID is rejected without overwriting. Enforced by 10 tests against throw-away SQLite files.
 19. **Simulator offline batch upload** (`src/modules/simulator/application/`, `domain/`) — an online/offline mode that sends nothing while disconnected; a batch formed once with a persisted `batch_id`, a canonical `payloadSha256` and a bounded event count and byte size; a bounded exponential retry with jitter and a persisted `next_attempt_at`; and acknowledgement only after the injected transport confirmed durable acceptance, so a lost response retries the identical batch. Enforced by 7 acceptance tests with a fake transport and 5 pure retry-policy tests.
 
+20. **Fastify API with terminal authentication** (`src/api/app.ts`, `src/api/terminal-auth.ts`, `src/api/terminal-authenticator.ts`, `src/bootstrap/api.ts`, `src/main.ts`, `Dockerfile`, `.dockerignore`) — one Fastify instance with the shared Pino logger, server-assigned request IDs, `/health/live` and a `/health/ready` that returns 503 `DATABASE_UNAVAILABLE` when PostgreSQL is unreachable, a stable error handler, and bearer authentication that looks up `sha256(token)` in `terminals`, rejects unknown/revoked terminals and inactive stores, and rejects a valid terminal reading another store. The API runs locally and as the Compose `api` service; 17 new tests (5 app, 5 preHandler, 7 real-PostgreSQL authentication).
+
 No user-facing product feature exists yet.
 
 ### A.3 Partially implemented features
@@ -79,11 +81,11 @@ Every task that has been started (T001–T012) is complete; nothing is half-impl
 
 ### A.4 Not yet implemented
 
-Everything the product requires: the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), the batch ingestion API, duplicate/conflict idempotency, event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
+Everything the product requires: the batch ingestion API (the API process and terminal authentication exist), duplicate/conflict idempotency, the POS simulator process and concrete HTTP transport (its durable local store and offline batch uploader exist), event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, and `npm run db:migrate` applies pending migrations. There is no dev server, worker, or simulator yet. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, and `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health endpoints. There is no worker, no simulator process and no private product route yet. Section J lists exactly what can be executed today.
 
 ---
 
@@ -107,7 +109,9 @@ Aptos/P2
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
 ├── .env.example              Safe local placeholders (validated by the config schema) — IMPLEMENTED
-├── compose.yaml              PostgreSQL 18.7 service, named volume, health check — IMPLEMENTED
+├── .dockerignore             Build-context exclusions (secrets, local data, output) — IMPLEMENTED
+├── Dockerfile                API image: Debian slim, built once, unprivileged runtime — IMPLEMENTED
+├── compose.yaml              PostgreSQL 18.7 and API services, named volume, health checks — IMPLEMENTED
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
 ├── migrations/               Versioned SQL migrations (all three schema migrations applied) — IMPLEMENTED
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
@@ -117,10 +121,17 @@ Aptos/P2
 ├── src/
 │   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
 │   ├── api/
-│   │   ├── README.md             HTTP adapter boundary (no server until T032) — SKELETON
+│   │   ├── README.md             HTTP adapter boundary — IMPLEMENTED
+│   │   ├── app.ts                Fastify app, health routes, error mapping — IMPLEMENTED
+│   │   ├── app.test.ts           5 health/request-ID/log tests — IMPLEMENTED
+│   │   ├── terminal-auth.ts      Authenticating preHandler + store check — IMPLEMENTED
+│   │   ├── terminal-auth.test.ts 5 preHandler tests — IMPLEMENTED
+│   │   ├── terminal-authenticator.ts  Bearer hash lookup and status checks — IMPLEMENTED
+│   │   ├── terminal-authenticator.integration.test.ts  7 real-PostgreSQL tests — IMPLEMENTED
 │   │   ├── error-response.ts     Typed error → stable HTTP status/message — IMPLEMENTED
 │   │   └── error-response.test.ts  7 mapping and non-leakage tests — IMPLEMENTED
 │   ├── bootstrap/
+│   │   ├── api.ts                   API composition root and graceful shutdown — IMPLEMENTED
 │   │   ├── database.ts              Configuration → one bounded pool, per process role — IMPLEMENTED
 │   │   ├── database.test.ts         5 tests for pool mapping and lifecycle — IMPLEMENTED
 │   │   ├── migrate.ts               Migration CLI entry point (`npm run db:migrate`) — IMPLEMENTED
@@ -180,7 +191,7 @@ Aptos/P2
 └── dist/                     Build output (ignored, not committed)
 ```
 
-The code-bearing part is a flat library plus its build configuration: `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts` and `bootstrap/*` compile to ESM in `dist/` with declarations and source maps. The only running component is the PostgreSQL container; the only executable entry point is the migration CLI. There is no HTTP server, no worker and no runnable simulator process. `modules/simulator/` is the first business module and holds only the terminal-local store, so any architecture diagram showing the API tier, the worker or a running terminal would still be false and this section stops here.
+The code-bearing part is a flat library plus its build configuration: `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/error-response.ts` and `bootstrap/*` compile to ESM in `dist/` with declarations and source maps. The only running component is the PostgreSQL container; the only executable entry point is the migration CLI. The API role is the only runnable process; there is no worker and no runnable simulator process, and the only routes are health checks. `modules/simulator/` is the first business module and holds only the terminal-local store. Any architecture diagram showing the worker or a running terminal would still be false and this section stops here.
 
 ### B.2 Planned architecture (NOT implemented — reference only)
 
@@ -1665,6 +1676,58 @@ On `send` rejection, `attempt_count` is incremented, `last_error_code` recorded 
 
 ---
 
+### C.16 T016 — Fastify API and terminal authentication
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The first runnable HTTP process: a Fastify instance with the shared logger, health endpoints, server-assigned request IDs and stable error responses, plus the bearer authentication that every private route will use to identify an active terminal and its store.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 (Fastify 5, Pino, Zod, no secrets in logs), §2.1 (liveness and readiness), §5.1 (token hashes, terminal/store authorization), §6.1 (bearer credential; derive the store from the registration), §8 (stable error codes), ADR-004/ADR-006, and `TODO.md` T016.
+
+#### 3. Engineering problem being solved
+
+A health endpoint that only says "process is up" is useless when the database is down, and an API that trusts a store ID from the request body lets one terminal write into another store. Readiness therefore performs a real query, and authentication resolves the store from `terminals` and never from caller input.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/api/app.ts` | `buildApp`, request IDs, health routes, error handler |
+| `src/api/app.test.ts` | 5 tests: liveness, readiness, failure, request ID, token not logged |
+| `src/api/terminal-auth.ts` | `requireTerminal` preHandler, `authenticatedTerminal`, request typing |
+| `src/api/terminal-auth.test.ts` | 5 preHandler tests |
+| `src/api/terminal-authenticator.ts` | `PostgresTerminalAuthenticator` over `token_hash` |
+| `src/api/terminal-authenticator.integration.test.ts` | 7 tests against real PostgreSQL |
+| `src/bootstrap/api.ts` | Composition root, listen, SIGTERM/SIGINT shutdown |
+| `src/main.ts` | Process entry point; only the `api` role exists |
+| `Dockerfile`, `.dockerignore` | API image and build-context exclusions |
+
+#### 5. Contracts
+
+`GET /health/live` returns `{status:'ok'}` without touching a dependency. `GET /health/ready` runs `SELECT 1`; success is `{status:'ready', database:{latencyMs}}`, failure is 503 with the fixed `DATABASE_UNAVAILABLE` body. Every response carries a server-generated `x-request-id`; an inbound `x-request-id` is ignored (`requestIdHeader: false`). Unexpected errors map through `toErrorResponse` and their message, SQL and stack are logged, never returned.
+
+Authentication: `Authorization: Bearer <token>`; the token is hashed with SHA-256 and matched against `terminals.token_hash`. Missing or malformed header, unknown token, revoked terminal and an inactive store are rejected before any handler runs; a `:storeId` route parameter must equal the terminal's registered store. Unknown and revoked both return 401 so the API cannot be used to enumerate terminals.
+
+#### 6. Actual results
+
+- Local start: `node dist/main.js api` on port 3101 answered `/health/live` 200 `{"status":"ok"}` and `/health/ready` 200 `{"status":"ready","database":{"latencyMs":20}}`; every response carried a UUID `x-request-id`.
+- Unreachable database: the same process pointed at port 5999 answered liveness 200 and readiness 503 with the fixed body.
+- Compose: `docker compose build api` succeeded and `docker compose up -d api` reported healthy; `http://127.0.0.1:3001/health/live` and `/health/ready` both returned 200 with `env: production` logs. The container was then stopped; PostgreSQL was left running.
+- `npm test` → `Test Files 21 passed (21)`, `Tests 174 passed (174)`; `typecheck`, `lint`, `format:check` and `build` exit 0.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| Every app test timed out at 5 s and a standalone probe hung too | A two-argument `onRequest` hook that returns `undefined` makes Fastify 5 wait forever; the probe isolated it to that hook shape | The hook uses the callback form with `done()` |
+| Docker build failed in `npm ci` with `node-gyp rebuild` (no Python) | The Alpine image had no usable prebuilt better-sqlite3, and the API image does not need a compiler at all | Base image is `node:24-slim` and both installs use `--ignore-scripts`; better-sqlite3 ships N-API prebuilds |
+| `buildApp` return type rejected because the instance was generic over Pino's `Logger` | Fastify's default logger type is `FastifyBaseLogger` | `ApiApp` names the concrete instance type with `FastifyBaseLogger` and the cast became unnecessary |
+| Lint: `require-await` and `no-misused-promises` | Async handlers with no `await`, and a promise-returning hook in a void position | `/health/live` is sync; the hook uses the callback form; `requireTerminal` is typed `preHandlerAsyncHookHandler` |
+
+---
+
 ### D.1 Current state
 
 PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
@@ -1841,7 +1904,12 @@ Atomicity between a local transaction and its outbox row is not a SQLite constra
 
 ### E.1 Implemented endpoints
 
-**None.** No HTTP server exists; there is nothing to call.
+| Method and path | Purpose | Status |
+|---|---|---|
+| `GET /health/live` | Process liveness; no dependency checks | IMPLEMENTED (T016) |
+| `GET /health/ready` | Readiness: `SELECT 1` against PostgreSQL; 503 `DATABASE_UNAVAILABLE` when it fails | IMPLEMENTED (T016) |
+
+Terminal authentication is not an endpoint. `requireTerminal(authenticator)` is the preHandler that private routes attach (`src/api/terminal-auth.ts`); until T017 adds the first private route it is exercised by a probe route in `terminal-auth.test.ts` mounted on the production app.
 
 ### E.2 Planned endpoints (NOT implemented)
 
@@ -1860,7 +1928,6 @@ Specified in `STACK.md` §6; listed so the contract is discoverable and its abse
 | `GET /api/v1/gift-cards/:cardId` | Card balance, commitments, exposure | T023–T025 | NOT IMPLEMENTED |
 | `GET /api/v1/loyalty/:customerId` | Loyalty totals, balance, debt flag | T026 | NOT IMPLEMENTED |
 | `POST/GET /api/v1/admin/projections/rebuild` | Shadow rebuild start and status | T027/T028 | NOT IMPLEMENTED |
-| `GET /health/live`, `GET /health/ready` | Liveness and readiness | T016 | NOT IMPLEMENTED |
 
 ---
 
@@ -2185,6 +2252,27 @@ No test was skipped: the simulator suites ran against real SQLite files in the s
 
 No test was skipped: the uploader suites used real SQLite files and a fake transport, and the database suites used PostgreSQL.
 
+### G.18 T016 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command / test | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | API starts locally | `node dist/main.js api` | listening | listened on port 3101 | PASS |
+| 2 | Liveness | `curl /health/live` | 200 `ok` | 200 `{"status":"ok"}` | PASS |
+| 3 | Readiness with PostgreSQL | `curl /health/ready` | 200 ready with latency | 200, `latencyMs: 20` | PASS |
+| 4 | Readiness without PostgreSQL | same process, port 5999 | 503 `DATABASE_UNAVAILABLE` | exactly that; liveness still 200 | PASS |
+| 5 | Server-assigned request ID | `app.test.ts` + `curl -D -` | UUID header, inbound ID ignored | test: `caller-chosen` replaced by a UUID; curl: a UUID header | PASS |
+| 6 | Unknown token | integration test | 401 | `UNAUTHENTICATED_TERMINAL` | PASS |
+| 7 | Revoked terminal | integration test | 401 | same code as unknown | PASS |
+| 8 | Inactive store | integration test | 403 | `TERMINAL_NOT_AUTHORIZED_FOR_STORE` | PASS |
+| 9 | Store mismatch in path | preHandler test | 403 | 403 with the store code | PASS |
+| 10 | Only the hash is stored | integration test | hash equals SHA-256, not the token | exactly that | PASS |
+| 11 | Token never logged | unit test | token absent from captured logs | absent | PASS |
+| 12 | Compose service | `docker compose build api`, `up -d api`, `curl` | healthy, health 200 | built, healthy, live/ready 200 | PASS |
+| 13 | Full suite | `npm test` | all pass | `Test Files 21 passed (21)`, `Tests 174 passed (174)` | PASS |
+| 14 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: the authentication suite created a scratch database and the app tests used `inject` against the production app.
+
 ---
 
 ## H. Git development history
@@ -2211,6 +2299,7 @@ No test was skipped: the uploader suites used real SQLite files and a fake trans
 | T013 shared domain primitives | `chore/strict-typescript` | `Add shared domain primitives and contracts` (single commit) | `src/shared/money/*`, `src/shared/hashing/*`, `src/shared/events/*`, `src/shared/time/*`, `src/shared/errors/*`, `src/api/error-response.ts` and their tests, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T014 simulator local store | `chore/strict-typescript` | `Add simulator terminal-local store` (single commit) | `src/modules/simulator/**`, `src/README.md`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T015 offline batch upload | `chore/strict-typescript` | `Add simulator offline batch upload` (single commit, also carries the T014 tightening) | `src/modules/simulator/{application,domain}/**`, `src/modules/simulator/infrastructure/{local-event-store.ts,local-event-store.test.ts,local-migrations.ts,local-outbox-repository.ts}`, `src/modules/simulator/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T016 Fastify API and authentication | `chore/strict-typescript` | `Add Fastify API and terminal authentication` (single commit) | `src/api/{app.ts,app.test.ts,terminal-auth.ts,terminal-auth.test.ts,terminal-authenticator.ts,terminal-authenticator.integration.test.ts}`, `src/bootstrap/api.ts`, `src/main.ts`, `Dockerfile`, `.dockerignore`, `compose.yaml`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -2237,11 +2326,12 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | Item | Kind | Note |
 |---|---|---|
 | Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
-| Pool and migration code is exercised only by tests and the CLI | Expected | The API process that consumes the pool arrives in T016 |
-| `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API (T016), ingestion (T017) and the worker (T018) |
+| Pool and migration code is exercised by tests, the migration CLI and the API process | Expected | The API creates, health-checks and closes its own pool; a long-running worker is T018 |
+| Batch bounds are not yet consumed by the API | Expected | Consumed by ingestion (T017) |
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |
-| No runnable `pos-simulator` process, concrete HTTP transport or Compose service yet | Expected | The uploader depends on an injected transport; T016/T017 provide the API and its transport, and T032 starts the process |
+| No runnable `pos-simulator` process, concrete HTTP transport or Compose service yet | Expected | The uploader depends on an injected transport; T017 provides the ingestion API, and T032 starts the process |
+| No private product route yet | Expected | `requireTerminal` is complete and tested; T017 attaches it to the ingestion route. Compose exposes only `api` and `postgres` |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; the Docker/CI build starts from a clean tree (T032) |
@@ -2254,7 +2344,7 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 
 ## J. Current execution instructions
 
-Only verified commands are listed. Nothing else can be run because no application exists.
+Only verified commands are listed. The API role and the health endpoints run; every other product process is still missing.
 
 ### J.1 Verified environment (checked on the development machine, 2026-12-04)
 
@@ -2307,6 +2397,19 @@ docker compose ps
 # apply pending migrations (exit 1 on failure); needs DATABASE_URL and the two secrets
 npm run db:migrate
 
+# start the API locally on http://127.0.0.1:3001 (after `npm run build`; loads .env if present)
+npm run api
+
+# health checks: liveness needs nothing, readiness needs PostgreSQL
+curl -s http://127.0.0.1:3001/health/live
+curl -s http://127.0.0.1:3001/health/ready
+
+# build, start, inspect and stop the API container
+docker compose build api
+docker compose up -d api
+docker compose logs api
+docker compose stop api
+
 # inspect the database without a local psql client
 docker compose exec postgres psql -U aptos -d aptos_p2 -c '\dt'
 
@@ -2323,7 +2426,7 @@ Migrations need `DATABASE_URL`, `TERMINAL_TOKEN_SECRET` and `LEASE_HMAC_SECRET`.
 
 ### J.3 Not yet available
 
-Application start, seeding, POS simulator, harness, projection rebuild, and reporting do not exist. Do not document or guess their commands until they are implemented and actually executed.
+Seeding, the POS simulator process, the worker, harness, projection rebuild and reporting do not exist. The API starts as described above. Do not document or guess their commands until they are implemented and actually executed.
 
 ---
 
@@ -2364,3 +2467,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
 | 2026-12-04 | T014 completed: added the simulator's terminal-local SQLite store (four versioned migrations, WAL/foreign-key/FULL-sync settings, a newer-schema guard, and the atomic local transaction + sequence + outbox write with retry identity); 9 tests. Fixed a real handle leak on a refused migration and an offset-sensitive lease check. Documented the local schema and its invariants in D.10, and recorded that the shared layer now has concrete primitives in `src/README.md`. |
 | 2026-12-04 | T014 tightened and T015 completed: a retry from another terminal or store is now rejected, and the lease expiry check rejects malformed timestamps that made `julianday` NULL. Added the offline uploader: online/offline mode, a batch identity and canonical payload hash persisted before the first send, event/byte bounds, bounded jittered backoff, and acknowledgement only after the transport confirmed durable acceptance; 12 new tests. Documented C.15, G.17 and the uploader contracts, and amended the D.10 lease row. |
+| 2026-12-04 | T016 completed: added the Fastify app with request IDs, liveness/readiness and one error mapping; bearer authentication against `terminals.token_hash` with active-terminal/store checks and a path-store match; the `api` role entry point and graceful shutdown; and the Compose API image. 17 new tests. Fixed a Fastify 5 hook hang, an image build failure caused by native addon compilation, and two type/lint mismatches. Documented C.16, E.1, G.18 and the run commands. |
