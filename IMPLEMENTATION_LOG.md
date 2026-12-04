@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting), T005 (unit testing) and T006 (source directory skeleton) are complete and verified.** The repository has a compiling TypeScript project with a working test suite and an explicit layer map: `npm run typecheck`, `npm run build`, `npm run lint`, `npm run format:check`, `npm test` and `npm run test:coverage` all exit 0. There is still no product code, no HTTP server, no database, and no worker; `src/` contains only `shared/service-info.ts` plus boundary documentation.
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting), T005 (unit testing) and T006 (source directory skeleton) are complete and verified, as is T007 (environment validation).** The repository has a compiling TypeScript project with a working test suite, an explicit layer map, and a fail-fast environment contract: all gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and 14 unit tests pass. There is still no product code, no HTTP server, no database, and no worker; `src/` contains `shared/service-info.ts` and `bootstrap/config/app-config.ts` plus boundary documentation.
 
 ---
 
@@ -36,11 +36,11 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006 |
-| Current task ID | None in progress. Next task is **T007** — Add environment configuration validation |
-| Remaining major tasks | T007–T104 (Phases 0–12 of `TODO.md`) |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007 |
+| Current task ID | None in progress. Next task is **T008** — Add structured application logging |
+| Remaining major tasks | T008–T104 (Phases 0–12 of `TODO.md`) |
 | Application run status | Not runnable as a service. Typecheck, build, lint, format and test checks all pass (2 unit tests); no HTTP server, worker, or simulator exists. |
-| Test status | Vitest installed; 2 unit tests in 1 file, all passing headlessly; coverage reporting works (100% of the single source file). No integration, concurrency, replay, or failure tests yet. |
+| Test status | Vitest installed; 14 unit tests in 2 files, all passing headlessly (service label, environment contract); coverage reporting works. No integration, concurrency, replay, or failure tests yet. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
 | Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
 | Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -55,6 +55,7 @@
 6. **Formatting and lint contract** (`eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`) — one Prettier style, type-aware ESLint rules (verified to reject `any` and unawaited promises), and LF line endings on every platform.
 7. **Unit test runner** (`vitest`, `@vitest/coverage-v8`, `tsconfig.build.json`) — three npm scripts plus a first real test; the production build config excludes test files so tests are typechecked but never compiled into `dist/`.
 8. **Source directory skeleton with boundary documentation** (`src/README.md`, `src/bootstrap/`, `src/api/`, `src/workers/`, `src/modules/`, `migrations/`) — each directory states its responsibility, allowed dependencies, and forbidden imports; no empty per-module trees were created in advance.
+9. **Fail-fast environment contract** (`src/bootstrap/config/app-config.ts`, `.env.example`) — one Zod schema validates every required variable, maps it to a frozen camelCase `AppConfig`, and reports all problems by variable name without echoing secret values.
 
 No product feature exists yet.
 
@@ -95,6 +96,7 @@ Aptos/P2
 ├── PROJECT.md                Project document
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
+├── .env.example              Safe local placeholders (validated by the config schema) — IMPLEMENTED
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
 ├── migrations/               Versioned SQL migrations (README now, first migration T012) — SKELETON
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
@@ -104,7 +106,10 @@ Aptos/P2
 ├── src/
 │   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
 │   ├── api/                  HTTP adapter (README only until T032) — SKELETON
-│   ├── bootstrap/            Composition root (README only until T007/T010) — SKELETON
+│   ├── bootstrap/
+│   │   └── config/
+│   │       ├── app-config.ts        Environment schema + fail-fast loader — IMPLEMENTED
+│   │       └── app-config.test.ts   12 unit tests for the environment contract — IMPLEMENTED
 │   ├── modules/              Business modules (README only until the first module) — SKELETON
 │   ├── shared/
 │   │   ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
@@ -746,6 +751,106 @@ No new tests: the skeleton contains no behaviour. The existing suite and all gat
 - **`migrations/` created now with its conventions:** the directory is on the critical path (T011/T012) and its immutability rule is easiest to state before pressure arrives.
 - **Deferring `pos-simulator/`, `harness/`, `tests/`:** each belongs to a later phase or was replaced by colocation; creating them now would add directories nothing writes to.
 
+### C.7 T007 — Environment configuration validation
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+One validated environment contract for every process role, loaded once at startup, so a missing or malformed setting fails before any pool, server, or worker exists.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 requires Zod at the boundary and §9 requires validated configuration; `CONVENTIONS.md` §16 requires that no secret is logged or committed. The environment values themselves come from `STACK.md` §2 (API ports per replica) and §5.8 (bounded batches).
+
+#### 3. Engineering problem being solved
+
+Without a contract, `process.env.DATABASE_URL` is `string | undefined` everywhere, secrets are read in several places, and a typo like `API_PORT=eighty` surfaces as a confusing socket error minutes later. A single fail-fast parse removes that class of startup failure and keeps secret handling in one auditable place.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `src/bootstrap/config/app-config.ts` | New. Zod schema, `AppConfig` type, `ConfigurationError`, `loadConfig`. |
+| `src/bootstrap/config/app-config.test.ts` | New. 12 tests covering defaults, mapping, failures, and secret redaction. |
+| `.env.example` | New. Safe local placeholders that pass the same schema; documented as development-only. |
+| `package.json` / `package-lock.json` | `zod` 4.6.7 added as a runtime dependency, pinned exactly. |
+
+#### 5. Responsibility of each file
+
+- `app-config.ts` owns the only read of environment variables in the system. It exposes `loadConfig(source = process.env)` so tests can pass an explicit environment instead of mutating the real one.
+- `AppConfig` is `readonly` and the returned object is frozen, so configuration cannot drift at runtime.
+- `ConfigurationError` carries the per-variable `issues` array and a message that names variables and reasons only.
+
+#### 6. Complete execution flow
+
+1. A process entry point (T032 for the API, T040 for the worker) calls `loadConfig()` before creating any dependency.
+2. Zod `safeParse` validates the whole environment and collects every issue.
+3. On failure, `ConfigurationError` is thrown with one line per variable, and the process exits non-zero without opening a database connection.
+4. On success, the parsed values are mapped to camelCase and frozen into `AppConfig`.
+
+#### 7. Business rules and validation logic
+
+| Variable | Rule | Why |
+|---|---|---|
+| `NODE_ENV` | one of `development`, `test`, `production`; default `development` | Production-only behaviours must be explicit |
+| `LOG_LEVEL` | `fatal`\|`error`\|`warn`\|`info`\|`debug`\|`trace`\|`silent`; default `info` | Invalid level would silently break logging |
+| `DATABASE_URL` | required; protocol must be `postgres:`/`postgresql:` | The stack has exactly one authoritative database (ADR-003) |
+| `API_HOST` | non-empty; default `0.0.0.0` | Container binding; local dev overrides to loopback |
+| `API_PORT` | integer 1–65535; default `3001` | `api-a` port from `STACK.md` §2 |
+| `TERMINAL_TOKEN_SECRET` | required, ≥ 32 characters | Short secret material is a real weakness |
+| `LEASE_HMAC_SECRET` | required, ≥ 32 characters | Signs offline lease tokens (ADR-015) |
+| `BATCH_MAX_EVENTS` | integer 1–5000; default `500` | Bounds a processing transaction (`STACK.md` §5.8) |
+| `BATCH_MAX_BYTES` | integer 1024–10485760; default `1048576` | Bounds request body size (1 MiB) |
+
+#### 8. Database operations
+
+None yet. `DATABASE_URL` is validated but not used until T010 creates the pool.
+
+#### 9. Transaction boundaries
+
+None.
+
+#### 10. Concurrency handling
+
+Configuration is parsed once per process before any concurrency exists; the frozen object is safe to share across async work.
+
+#### 11. Error handling and failure recovery
+
+All issues are reported at once rather than one per restart, so a misconfigured deployment is fixed in a single pass. Messages contain variable names and reasons only: no value is interpolated, so a logged startup error cannot leak a secret. The process-level exit is T032's responsibility; the loader's job is to throw instead of returning partial configuration.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Secret appearing in an error message | Never: Zod's messages are static and the loader interpolates only variable names; asserted by a test |
+| `BATCH_MAX_EVENTS=0` or a huge value | Rejected by range checks; a zero bound would make ingestion accept nothing |
+| `70000` or `eighty` as a port | Rejected by the integer/range check |
+| `.env.example` drifting from the schema | Checked by running the built loader against the example file with `node --env-file` |
+| Someone expecting `dotenv` | Not added: Node 24 and Docker Compose both inject variables, so no extra dependency is needed |
+| Partially valid environment | Rejected as a whole; there is no "best effort" configuration |
+
+#### 13. APIs or interfaces involved
+
+`loadConfig(source?: NodeJS.ProcessEnv): AppConfig` and `ConfigurationError` (with `issues: readonly string[]`). No HTTP surface.
+
+#### 14. Tests written and what they verify
+
+`src/bootstrap/config/app-config.test.ts` (12 tests): documented defaults; env-to-camelCase mapping and coercion; frozen result; all missing required variables reported together; non-PostgreSQL URL rejected; malformed URL rejected; out-of-range port rejected; non-numeric port rejected; unknown log level rejected with allowed values named; short secrets rejected without echoing the value; batch bounds rejected; `ConfigurationError` type and message shape.
+
+#### 15. Actual results
+
+`npm test` → `Test Files 2 passed (2)`, `Tests 14 passed (14)` (12 new plus the 2 existing), exit 0. Running the built loader with an empty environment printed a `ConfigurationError` listing `DATABASE_URL`, `TERMINAL_TOKEN_SECRET`, and `LEASE_HMAC_SECRET`. Running `node --env-file=.env.example` with the built loader produced `{"nodeEnv":"development","logLevel":"debug","apiPort":3001,"batchMaxEvents":500,"batchMaxBytes":1048576}`. Prettier initially flagged `app-config.ts`; formatting was applied and every gate re-run clean.
+
+#### 16. Architectural decisions and reasons
+
+- **Configuration lives in `bootstrap`, not `shared`:** it is an input to the composition root, and `shared` must not read the environment. The module exports a pure function that takes a source, so tests need no `process.env` mutation.
+- **Zod 4 as a runtime dependency:** required by `STACK.md` §1.1 and already the boundary validator for HTTP and event payloads later.
+- **camelCase `AppConfig` instead of passing `process.env` around:** domain code cannot accidentally read a secret or an unvalidated value.
+- **Frozen object:** prevents accidental reassignment of a shared singleton; `readonly` alone is a compile-time promise.
+- **Secrets must be ≥ 32 characters:** a short HMAC key is a genuine weakness in the lease-signing scheme, not a formatting preference.
+- **No `dotenv`:** Node's `--env-file` and Compose both supply variables; adding a parser would duplicate the runtime's own feature.
+
 ---
 
 ## D. Database implementation
@@ -930,6 +1035,18 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 | 6 | Typecheck unaffected | `npm run typecheck` | exit 0 | exit 0 | PASS |
 | 7 | Working tree | `git status --short` | only the new skeleton paths | `migrations/`, `src/README.md`, `src/api/`, `src/bootstrap/`, `src/modules/`, `src/workers/` | PASS |
 
+### G.9 T007 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Unit tests | `npm test` | all pass | `Test Files 2 passed (2)`, `Tests 14 passed (14)`, exit 0 | PASS |
+| 2 | Typecheck | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 3 | Lint | `npm run lint` | exit 0 | exit 0 | PASS |
+| 4 | Formatting | `npm run format:check` | exit 0 | exit 0 after `npm run format` corrected `app-config.ts` | PASS |
+| 5 | Build | `npm run build` | exit 0 | exit 0 | PASS |
+| 6 | Fail fast on invalid config | built loader with `loadConfig({})` | throws with every missing variable named | `ConfigurationError` listing `DATABASE_URL`, `TERMINAL_TOKEN_SECRET`, `LEASE_HMAC_SECRET`; no secret values printed | PASS |
+| 7 | `.env.example` is valid | `node --env-file=.env.example` + `loadConfig()` | parses successfully | `{"nodeEnv":"development","logLevel":"debug","apiPort":3001,"batchMaxEvents":500,"batchMaxBytes":1048576}` | PASS |
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -948,7 +1065,8 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T004 formatting and linting | `chore/strict-typescript` | `0799a58 Add formatting and linting` (single commit carrying code, configs and records per the owner's request to limit commit count) | `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T005 unit testing | `chore/strict-typescript` | `Add Vitest unit testing` (single commit) | `src/shared/service-info.test.ts`, `tsconfig.build.json`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | Redundant branch removed | — | — | remote and local `chore/project-setup` deleted after confirming `chore/strict-typescript` contains its commits | — |
-| T006 source skeleton | `chore/strict-typescript` | `Add source directory skeleton` (single commit) | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T006 source skeleton | `chore/strict-typescript` | `b60cc69 Add source directory skeleton` | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T007 environment validation | `chore/strict-typescript` | `Add environment configuration validation` (single commit) | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -976,6 +1094,7 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 |---|---|---|
 | No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
 | No integration tests | Gap | PostgreSQL, concurrency and replay tests arrive with the schema and composition root (T011 onward) |
+| Config fields not yet consumed | Expected | `databaseUrl`, `apiPort`, secrets and batch bounds are validated now and used from T010/T032/T035 onward |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
@@ -1038,6 +1157,9 @@ npm run format:check
 npm test
 npm run test:watch
 npm run test:coverage
+
+# verify an environment against the config contract (after npm run build)
+node --env-file=.env.example -e "import('./dist/bootstrap/config/app-config.js').then(m => console.log(JSON.stringify(m.loadConfig().apiPort)))"
 ```
 
 ### J.3 Not yet available
@@ -1074,3 +1196,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T004 completed: added the Prettier and flat, type-aware ESLint contract, LF normalisation, the `format`/`format:check`/`lint` scripts, and the T004 record with probe-based evidence that `no-explicit-any` and `no-floating-promises` fire. |
 | 2026-12-04 | T005 completed: added Vitest with `test`/`test:watch`/`test:coverage`, a colocated first unit test, `tsconfig.build.json` to keep tests out of `dist/`, and the T005 record with headless and coverage evidence. |
 | 2026-12-04 | T006 completed: created the layer directories with boundary documentation (`src/README.md`, layer READMEs, `migrations/README.md`), deliberately without empty per-module placeholder trees, and recorded the directory policy. |
+| 2026-12-04 | T007 completed: added the Zod environment contract with camelCase frozen `AppConfig`, fail-fast `ConfigurationError`, `.env.example`, 12 unit tests, and the T007 record with fail-fast and example-file evidence. |
