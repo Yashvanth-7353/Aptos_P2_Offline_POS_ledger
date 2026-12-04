@@ -1,19 +1,25 @@
 /**
  * Process entry point.
  *
- * One codebase, several process roles (`STACK.md` §2). Only the API role exists so far; a role that
- * is not implemented fails loudly instead of pretending to run, so a Compose or Docker typo cannot
- * look like a healthy process.
+ * One codebase, several process roles (`STACK.md` §2). A role that is not implemented fails loudly
+ * instead of pretending to run, so a Compose or Docker typo cannot look like a healthy process.
  */
 
 const role = process.argv[2];
 
-if (role !== 'api') {
-  process.stderr.write(
-    `Unsupported process role: ${role ?? '(none)'}. Only "api" is implemented so far.\n`,
-  );
-  process.exitCode = 1;
-} else {
+if (role === 'api') {
   const { startApi } = await import('./bootstrap/api.js');
   await startApi();
+} else if (role === 'worker') {
+  const [{ startWorker }, { SaleBatchProcessor }] = await Promise.all([
+    import('./bootstrap/worker.js'),
+    import('./modules/sales/infrastructure/sale-batch-processor.js'),
+  ]);
+
+  startWorker(new SaleBatchProcessor());
+} else {
+  process.stderr.write(
+    `Unsupported process role: ${role ?? '(none)'}. Supported roles: "api", "worker".\n`,
+  );
+  process.exitCode = 1;
 }
