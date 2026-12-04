@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript) and T004 (formatting and linting) are complete and verified.** The repository has a compiling TypeScript project whose quality gates all pass: `npm run typecheck`, `npm run build`, `npm run lint`, and `npm run format:check` exit 0, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, no worker, and no test framework (T005).
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting) and T005 (unit testing) are complete and verified.** The repository has a compiling TypeScript project with a working test suite: `npm run typecheck`, `npm run build`, `npm run lint`, `npm run format:check`, `npm test` and `npm run test:coverage` all exit 0, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, and no worker.
 
 ---
 
@@ -36,11 +36,11 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003, T004 |
-| Current task ID | None in progress. Next task is **T005** — Configure unit testing |
-| Remaining major tasks | T005–T104 (Phases 0–12 of `TODO.md`) |
-| Application run status | Not runnable as a service. Typecheck, build, lint and format checks all pass; no HTTP server, worker, or simulator exists. |
-| Test status | No test framework installed, zero tests defined, zero tests executed. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005 |
+| Current task ID | None in progress. Next task is **T006** — Create the agreed source directory skeleton |
+| Remaining major tasks | T006–T104 (Phases 0–12 of `TODO.md`) |
+| Application run status | Not runnable as a service. Typecheck, build, lint, format and test checks all pass (2 unit tests); no HTTP server, worker, or simulator exists. |
+| Test status | Vitest installed; 2 unit tests in 1 file, all passing headlessly; coverage reporting works (100% of the single source file). No integration, concurrency, replay, or failure tests yet. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
 | Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
 | Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -53,6 +53,7 @@
 4. **Private repository visibility** — confirmed by the owner; unauthenticated GitHub API access to the repository now returns `404`, the expected response for a private repository.
 5. **Strict TypeScript compilation contract** (`tsconfig.json`, `src/shared/service-info.ts`, `package.json` scripts) — strict flags enabled with no escape hatches, explicit `src`/`dist` layout, and an emitted ESM artifact verified to load under Node 24. No strict option is disabled.
 6. **Formatting and lint contract** (`eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`) — one Prettier style, type-aware ESLint rules (verified to reject `any` and unawaited promises), and LF line endings on every platform.
+7. **Unit test runner** (`vitest`, `@vitest/coverage-v8`, `tsconfig.build.json`) — three npm scripts plus a first real test; the production build config excludes test files so tests are typechecked but never compiled into `dist/`.
 
 No product feature exists yet.
 
@@ -70,7 +71,7 @@ Everything the product requires: POS terminal simulator with durable SQLite outb
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint` and `format`/`format:check` work. There is no dev server, no worker, no database, and no test command yet (T005). Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work. There is no dev server, no worker, and no database yet. Section J lists exactly what can be executed today.
 
 ---
 
@@ -97,9 +98,12 @@ Aptos/P2
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
+├── tsconfig.build.json       Production build (excludes tests) — IMPLEMENTED
 ├── src/
 │   └── shared/
-│       └── service-info.ts   Service name constant (log/health label) — IMPLEMENTED
+│       ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
+│       └── service-info.test.ts  First unit test (Vitest) — IMPLEMENTED
+├── coverage/                 Coverage report (ignored, not committed)
 └── dist/                     Build output (ignored, not committed)
 ```
 
@@ -555,6 +559,96 @@ No test framework exists until T005. T004 was verified with a negative probe pla
 - **`*.md` excluded from Prettier:** the project documents are long prose; formatting them would rewrite thousands of lines and obscure real changes.
 - **`.gitattributes` added with T004:** without it the LF formatting contract is not actually enforceable on this Windows development machine.
 
+### C.5 T005 — Unit testing with Vitest
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+Add a headless unit-test runner with watch mode and v8 coverage, plus a first real test, so business rules can be proven by executed assertions instead of manual checking.
+
+#### 2. Related Aptos requirement
+
+`CONVENTIONS.md` §12 requires unit tests for pure policies and §16 requires passing checks before a task is done. `STACK.md` §1.4 lists Vitest as the test framework. `TODO.md` T005 requires `test`, `test:watch`, `test:coverage` and a passing sample test in headless mode.
+
+#### 3. Engineering problem being solved
+
+Until now every acceptance check was a shell command whose output a human had to interpret, and the project has no regression net. The money, business-day, gift-card and PN-counter rules coming in later tasks are pure functions that must be proven by assertions, and the harness needs a runner.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `src/shared/service-info.test.ts` | New. First unit test, colocated with the module under test. |
+| `tsconfig.build.json` | New. Extends `tsconfig.json` and excludes `src/**/*.test.ts` from emitted output. |
+| `package.json` | Added `test`, `test:watch`, `test:coverage`; `build` now uses `tsconfig.build.json`. |
+| `package-lock.json` | Regenerated with `vitest` and `@vitest/coverage-v8` 5.1.2. |
+
+#### 5. Responsibility of each file
+
+- The test file verifies `SERVICE_NAME`: exact value and slug shape. It uses the real module rather than a re-declared constant.
+- `tsconfig.build.json` keeps test files out of the production build while `tsconfig.json` still typechecks them (`npm run typecheck` covers tests).
+- `package.json` scripts are the only interface: `test` = `vitest run` (headless, non-zero on failure), `test:watch` = `vitest`, `test:coverage` = `vitest run --coverage`.
+
+#### 6. Complete execution flow
+
+1. `npm test` runs `vitest run` once, discovers `*.test.ts` files, executes them, prints a summary, and exits non-zero on any failure — suitable for CI.
+2. `npm run test:watch` starts the interactive watcher for local development.
+3. `npm run test:coverage` runs once with the v8 provider and writes a report to `coverage/`, which is git-ignored, Prettier-ignored and ESLint-ignored.
+4. Test files import the module under test with the `.js` specifier required by `NodeNext`; Vitest resolves it to the TypeScript source.
+
+#### 7. Business rules and validation logic
+
+- Tests live beside the module with a `.test.ts` suffix (`CONVENTIONS.md` §4).
+- Tests must be deterministic: no wall-clock timing or randomness unless the scenario requires it (`CONVENTIONS.md` §12).
+- `npm test` must work headlessly; it was executed with `CI=true` to prove it does not wait for input.
+- Coverage must not be committed, so `coverage/` stays ignored in Git, ESLint and Prettier.
+
+#### 8. Database operations
+
+None. No test touches a database yet; PostgreSQL integration tests arrive with the migrations and the composition root.
+
+#### 9. Transaction boundaries
+
+None.
+
+#### 10. Concurrency handling
+
+Not applicable. Vitest's worker pool parallelises test files; the single file here has no shared state.
+
+#### 11. Error handling and failure recovery
+
+A failing assertion makes `vitest run` exit non-zero, which will fail a future CI job and Docker build stage. Watch mode reports failures without exiting so a developer iterates.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Tests emitted into `dist/` | Prevented by `tsconfig.build.json`; verified that `dist/` contains only `service-info.*` |
+| Tests outside the typecheck | Avoided: `tsconfig.json` includes `src/**/*.ts`, which covers test files |
+| `NodeNext` import specifiers in tests | `./service-info.js` resolves to the `.ts` source in Vitest; verified by the passing run |
+| Watch mode hanging CI | `test` uses `vitest run`, which never watches; `CI=true` was set for the verification run |
+| Coverage noise in Git | `coverage/` is ignored by Git, Prettier and ESLint |
+
+#### 13. APIs or interfaces involved
+
+None. The npm scripts are the interface.
+
+#### 14. Tests written and what they verify
+
+`src/shared/service-info.test.ts` contains two assertions: the service label is exactly `aptos-p2-pos-ledger`, and it is a trimmed lowercase hyphenated slug. These are small but real, and they establish the pattern that later policy tests will follow.
+
+#### 15. Actual results
+
+`CI=true npm test` → `1 passed (1)` files, `2 passed (2)` tests, exit 0. `npm run test:coverage` → exit 0 with 100% statements/branches/functions/lines on `service-info.ts`. `typecheck`, `lint`, `format:check` and `build` all exit 0; `dist/` contains only `service-info.{js,d.ts,js.map,d.ts.map}`.
+
+#### 16. Architectural decisions and reasons
+
+- **Colocated tests with a separate build config** rather than a `tests/` tree: `CONVENTIONS.md` §4 allows either, and colocation keeps a module's proof next to it. The cost — tests inside `src/` — is paid by `tsconfig.build.json`, which keeps them out of `dist/`.
+- **No `vitest.config.ts` yet.** Defaults already discover `src/**/*.test.ts` and use the v8 coverage provider; adding a config file now would create a file outside `tsconfig.json` that ESLint's type-aware mode could not resolve, for no behaviour change. A config will be added when integration tests need setup files or timeouts.
+- **`vitest` and `@vitest/coverage-v8` pinned exactly** like every other tool, so a reviewer gets the same results.
+- **Non-watch `test` script:** the acceptance criterion is a headless run, so the default script must never hang a pipeline.
+
 ---
 
 ## D. Database implementation
@@ -713,6 +807,20 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 | 6 | Earlier gates unaffected | `npm run typecheck`, `npm run build` | exit 0 | both exit 0 | PASS |
 | 7 | Only intended files changed | `git status --short` | config files + manifests | `.gitattributes`, `.prettierignore`, `.prettierrc.json`, `eslint.config.js`, `package.json`, `package-lock.json` | PASS |
 
+### G.7 T005 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Headless test run | `CI=true npm test` | tests pass, non-zero only on failure | `1 passed (1)` files, `2 passed (2)` tests, exit 0 | PASS |
+| 2 | Coverage script | `npm run test:coverage` | report generated, exit 0 | exit 0; `All files 100%` statements/branches/functions/lines | PASS |
+| 3 | Tests are typechecked | `npm run typecheck` | exit 0 including `*.test.ts` | exit 0 | PASS |
+| 4 | Tests linted | `npm run lint` | exit 0 | exit 0 | PASS |
+| 5 | Tests formatted | `npm run format:check` | exit 0 | exit 0 | PASS |
+| 6 | Tests excluded from build | `npm run build` then `find dist -type f` | no `*.test.js` | only `dist/shared/service-info.{js,d.ts,js.map,d.ts.map}` | PASS |
+| 7 | Coverage output ignored | `git status --short` | `coverage/` absent | only `package.json`, `package-lock.json`, `tsconfig.build.json`, `src/shared/service-info.test.ts` | PASS |
+
+`test:watch` was **not executed**: it is an interactive watcher that never exits, so running it in this non-interactive session would only prove that it can be started. Its script content (`vitest`) is the documented Vitest watch entry point, and the non-watch sibling is verified above.
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -728,7 +836,9 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T001/T002 verification records | `chore/project-setup` | `9e1e20d Record T001 and T002 verification` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T003 strict TypeScript | `chore/strict-typescript` | `Configure strict TypeScript` (see `git log --oneline -3` on the branch) | `tsconfig.json`, `src/shared/service-info.ts`, `package.json`, `package-lock.json` | **No** — awaiting human review and the T001/T002 merge |
 | T003 verification records | `chore/strict-typescript` | `097803c Record T003 verification` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T004 formatting and linting | `chore/strict-typescript` | `Add formatting and linting` (single commit carrying code, configs and records per the owner's request to limit commit count) | `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T004 formatting and linting | `chore/strict-typescript` | `0799a58 Add formatting and linting` (single commit carrying code, configs and records per the owner's request to limit commit count) | `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T005 unit testing | `chore/strict-typescript` | `Add Vitest unit testing` (single commit) | `src/shared/service-info.test.ts`, `tsconfig.build.json`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| Redundant branch removed | — | — | remote and local `chore/project-setup` deleted after confirming `chore/strict-typescript` contains its commits | — |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -755,7 +865,8 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | Item | Kind | Note |
 |---|---|---|
 | No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
-| Test tooling absent | Gap | Arrives with T005 (Vitest); linting and formatting are configured |
+| No integration tests | Gap | PostgreSQL, concurrency and replay tests arrive with the schema and composition root (T011 onward) |
+| No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
 | No test runner, so T001 verification is shell-based | Debt | Acceptable for tooling tasks; T005 introduces automated checks |
@@ -812,6 +923,11 @@ npm run lint
 # formatting: rewrite, or verify without writing
 npm run format
 npm run format:check
+
+# tests: single headless run, watch mode, coverage report
+npm test
+npm run test:watch
+npm run test:coverage
 ```
 
 ### J.3 Not yet available
@@ -846,3 +962,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T001 privacy blocker resolved by the owner (repository private, `404` on unauthenticated API) and T001 accepted. Added the T002 record (Node 24 / npm pin, manifest, lockfile), its verification table, updated status, debt and execution instructions. |
 | 2026-12-04 | T003 completed: added the strict compiler contract, ESM decision, first source module, and the T003 record with probe-based evidence that `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are enforced. |
 | 2026-12-04 | T004 completed: added the Prettier and flat, type-aware ESLint contract, LF normalisation, the `format`/`format:check`/`lint` scripts, and the T004 record with probe-based evidence that `no-explicit-any` and `no-floating-promises` fire. |
+| 2026-12-04 | T005 completed: added Vitest with `test`/`test:watch`/`test:coverage`, a colocated first unit test, `tsconfig.build.json` to keep tests out of `dist/`, and the T005 record with headless and coverage evidence. |
