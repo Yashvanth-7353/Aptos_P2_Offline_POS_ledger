@@ -24,9 +24,22 @@ src/
 | `bootstrap` | everything, for wiring only | business rules |
 | `api` | application use cases + typed errors | domain persistence details |
 
-`shared` holds only things several modules legitimately need and that own no aggregate — for
-example money, canonical hashing, the business-day calendar, typed errors, ID/clock abstractions.
-It must not become a general "utils" dumping ground (`CONVENTIONS.md` §3.3).
+`shared` holds only what several modules legitimately need and what owns no aggregate:
+
+| Path | Contract |
+|---|---|
+| `shared/money/money.ts` | `Money`: immutable `bigint` minor units plus a required ISO currency; no floating point |
+| `shared/hashing/canonical-json.ts` | Canonical JSON (sorted keys, no whitespace) and SHA-256 |
+| `shared/events/pos-event.ts` | Versioned Zod schemas for the six POS event types, cross-field refinements, `parsePosEvent`, `hashPosEvent` |
+| `shared/time/business-day.ts` | Store-local 02:00 half-open business day from an IANA zone |
+| `shared/errors/app-error.ts` | The 16 stable error codes and `AppError`; it does not know HTTP statuses |
+| `shared/db/*`, `shared/logging/*`, `shared/service-info.ts` | The process-wide pool/runner, logging and service identity |
+
+It must not become a general "utils" dumping ground (`CONVENTIONS.md` §3.3). A module may import
+these primitives; a primitive must not import a module, a repository, `pg` or Fastify.
+
+`api/error-response.ts` is the only place that knows HTTP statuses: it maps a typed error to a
+stable status and public body and never echoes an unexpected error's message, SQL or stack.
 
 `shared/db/` holds the process-wide `pg` pool and transaction helper (`database.ts`) and the single
 versioned SQL migration runner (`migrations.ts`). Concrete repositories live in their module's
@@ -39,7 +52,12 @@ the first module lands, because a rule over zero files proves nothing.
 
 Modules are created with their first real implementation, not in advance. Planned, per
 `STACK.md` §3 and `TODO.md`: `stores`, `terminals`, `ingestion`, `events`, `sales`, `returns`,
-`voids`, `business-days`, `accounting`, `gift-cards`, `loyalty`, `projections`, `reconciliation`.
+`voids`, `business-days`, `accounting`, `gift-cards`, `loyalty`, `projections`, `reconciliation`,
+`simulator`.
+
+`simulator` owns the terminal-local SQLite database, its migrations and the durable local
+transaction-plus-outbox write. The runnable `pos-simulator` process (offline mode, batch upload,
+Compose service) is added with T015 and T032; it consumes this module, not the reverse.
 
 Each module grows the subdirectories it actually needs (`domain`, `application`,
 `infrastructure`, `api`). A module does not have to own all four.
@@ -54,5 +72,6 @@ Each module grows the subdirectories it actually needs (`domain`, `application`,
   need PostgreSQL live beside the code they exercise and use a real database.
 - Test-only helpers live in a `testing/` subdirectory (for example `shared/db/testing/`) and are
   excluded from the production build by `tsconfig.build.json`. They are not part of the runtime.
-- `pos-simulator/` and `harness/` are separate top-level processes and appear when their phases
-  start (Phase 3 and Phase 11).
+- `pos-simulator/` and `harness/` are separate top-level processes. Their source and Compose
+  services appear when their phases start; until then the simulator's terminal-local code lives in
+  `modules/simulator/` and no process entry point exists.

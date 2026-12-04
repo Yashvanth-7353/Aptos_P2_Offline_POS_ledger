@@ -50,7 +50,8 @@
 
 ## Phase 2 — POS terminal simulator and durable offline outbox
 
-- [ ] **T014 — Implement the POS simulator's durable local database and event creation.** Add SQLite migrations for local transactions, event outbox, terminal sequence and offline lease state. Implement atomic local transaction-plus-outbox writes, stable event IDs and transactional sequence allocation. **Done when:** a forced failure before commit leaves neither transaction nor event; a successful commit stores both; restarting the simulator does not reuse identities/sequences; retrying preserves the original event ID and payload.
+- [x] **T014 — Implement the POS simulator's durable local database and event creation.** Add SQLite migrations for local transactions, event outbox, terminal sequence and offline lease state. Implement atomic local transaction-plus-outbox writes, stable event IDs and transactional sequence allocation. **Done when:** a forced failure before commit leaves neither transaction nor event; a successful commit stores both; restarting the simulator does not reuse identities/sequences; retrying preserves the original event ID and payload.
+  - **Evidence (2026-12-04, `chore/strict-typescript`):** `src/modules/simulator/infrastructure/local-migrations.ts` holds four ordered SQLite migrations (local transactions, outbox, terminal sequence, offline leases) recorded in `PRAGMA user_version`; `local-database.ts` opens WAL with `foreign_keys = ON` and `synchronous = FULL`, refuses a newer schema and closes its handle on failure. `local-event-store.ts` writes the local transaction, allocates the per-terminal sequence and inserts the `PENDING` outbox row in one immediate transaction; a retry returns the original event ID, sequence and hash, while different content under the same ID is rejected as `EVENT_ID_PAYLOAD_CONFLICT`. 9 tests cover commit atomicity, a rejected payload (no rows, no consumed sequence), restart, retry, conflict, per-terminal sequences, one-time migration application with four tables, a newer schema and the lease checks. Full suite 144 tests in 16 files; typecheck, lint, format and build exit 0.
 - [ ] **T015 — Implement offline operation and reliable batch upload.** Add simulator online/offline mode, bounded batch creation, stable batch IDs and canonical payload hashes, retry with bounded exponential backoff/jitter, and durable acknowledgement handling. A local outbox event may be marked acknowledged only after the central API confirms durable acceptance. **Done when:** events created during disconnection survive restart; lost upload responses cause a retry with the same IDs and payload; no event is removed from the outbox before durable acceptance.
 
 ## Phase 3 — Central API and durable ingestion
@@ -162,6 +163,19 @@ Next task ID: T014 — Implement the POS simulator's durable local database and 
 Files changed: src/shared/money/{money.ts,money.test.ts}, src/shared/hashing/{canonical-json.ts,canonical-json.test.ts}, src/shared/events/{pos-event.ts,pos-event.test.ts}, src/shared/time/{business-day.ts,business-day.test.ts}, src/shared/errors/{app-error.ts,app-error.test.ts}, src/api/{error-response.ts,error-response.test.ts}, package.json, package-lock.json, TODO.md, IMPLEMENTATION_LOG.md.
 IMPLEMENTATION_LOG.md updated: yes
 Human review/approval needed: yes — review the T013 commit and approve any merge into main.
+```
+
+```text
+Date: 2026-12-04
+Current branch: chore/strict-typescript
+Tasks completed: T014 — POS simulator durable local database and event creation.
+Commit(s) and push status: one commit, "Add simulator terminal-local store", pushed to origin/chore/strict-typescript.
+Tests/commands run and results: npx vitest run src/modules/simulator -> 9 passed in 1 file; npm test -> 144 passed in 16 files (44 real-PostgreSQL integration tests); typecheck, lint, format:check, build -> exit 0.
+Known failures or blockers: none for T014; the assessment deadline remains an unconfirmed human decision.
+Next task ID: T015 — Implement offline operation and reliable batch upload.
+Files changed: src/modules/simulator/{README.md,infrastructure/{local-migrations.ts,local-database.ts,local-event-store.ts,local-event-store.test.ts}}, src/README.md, package.json, package-lock.json, TODO.md, IMPLEMENTATION_LOG.md.
+IMPLEMENTATION_LOG.md updated: yes
+Human review/approval needed: yes — review the T014 commit and approve any merge into main.
 ```
 
 ---
