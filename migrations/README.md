@@ -31,3 +31,4 @@ Applied migrations so far:
 |---|---|---|
 | `20261204120000` | `20261204120000_create_core_event_storage.sql` | Stores, terminals, ingestion batches, immutable POS events, processing state, event dependencies and their indexes (T010). |
 | `20261204130000` | `20261204130000_create_financial_sales_projection_schema.sql` | Sale and sale-line aggregates, immutable financial postings, business-day and close records, projection generations, store-day totals, per-store offsets and snapshots (T011). |
+| `20261204140000` | `20261204140000_create_giftcard_loyalty_schema.sql` | Gift cards, leases, redemptions, card ledger, loyalty operations, per-replica components and balances (T012). |

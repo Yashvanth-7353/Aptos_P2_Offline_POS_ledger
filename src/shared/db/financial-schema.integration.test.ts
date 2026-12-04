@@ -147,16 +147,17 @@ describeWithDatabase('financial, sales and projection schema', () => {
     await scratch.drop();
   });
 
-  it('applies both schema migrations once and creates every financial table', async () => {
-    expect(firstRun.applied.map((migration) => migration.version)).toEqual([
-      '20261204120000',
-      '20261204130000',
-    ]);
+  it('applies its schema migration once and creates every financial table', async () => {
+    expect(firstRun.applied.map((migration) => migration.version)).toEqual(
+      expect.arrayContaining(['20261204120000', '20261204130000']),
+    );
 
     const secondRun = await runRepositoryMigrations(database, logger);
 
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.alreadyApplied).toEqual(['20261204120000', '20261204130000']);
+    expect(secondRun.alreadyApplied).toEqual(
+      expect.arrayContaining(['20261204120000', '20261204130000']),
+    );
 
     for (const table of FINANCIAL_TABLES) {
       const result = await database.pool.query<{ name: string | null }>(

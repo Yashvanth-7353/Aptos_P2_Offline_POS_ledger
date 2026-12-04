@@ -36,13 +36,13 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011 |
-| Current task ID | None in progress. Next task is **T012** — Create the gift-card and loyalty schema |
-| Remaining major tasks | T012–T032 (Phases 1–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the core and financial schemas applied; typecheck, build, lint, format and test checks all pass (71 tests); there is no HTTP server, worker, or simulator. |
-| Test status | Vitest; 71 tests in 8 files, all passing headlessly. 37 are unit tests; 34 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial and projection schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
-| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Seventeen tables exist: `schema_migrations`, the six core event-storage tables and the ten financial/sales/projection tables. No gift-card or loyalty table yet. |
-| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T011 and is pushed. Nothing is merged into `main`. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012 |
+| Current task ID | None in progress. Next task is **T013** — Implement shared domain primitives and contracts |
+| Remaining major tasks | T013–T032 (Phases 1–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the complete schema applied; typecheck, build, lint, format and test checks all pass (81 tests); there is no HTTP server, worker, or simulator. |
+| Test status | Vitest; 81 tests in 9 files, all passing headlessly. 37 are unit tests; 44 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection schema, 10 gift-card/loyalty schema) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four tables exist: `schema_migrations` plus every table in `STACK.md` §5. No seed data and no repository code yet. |
+| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -62,6 +62,7 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 13. **Single timestamped SQL migration runner** (`src/shared/db/migrations.ts`, `src/bootstrap/migrate.ts`, `npm run db:migrate`) — validates and orders migration files, serialises concurrent runners with a session advisory lock, creates and uses `schema_migrations`, applies each pending file in its own transaction with its history row, refuses to run when an applied file's checksum changed, and reports what it applied versus what was already applied.
 14. **Core POS event-storage schema** (`migrations/20261204120000_create_core_event_storage.sql`) — stores, terminals, ingestion batches, immutable POS events, per-event processing state and durable return/void dependency rows, with foreign keys, per-terminal sequence uniqueness, allowed-state checks, non-negative amounts, and the three indexes plus two partial worker-claim indexes that ingestion and dependency lookup need. Enforced by 12 integration tests against real PostgreSQL.
 15. **Financial, sales and projection schema** (`migrations/20261204130000_create_financial_sales_projection_schema.sql`) — sale and sale-line aggregates with cumulative-return caps, immutable financial postings linked to their source event and both business days, business-day and close records, projection generations and the single active pointer, store-day totals keyed by generation/store/day/currency, per-store sequence offsets and snapshot metadata. All money is `BIGINT` minor units. Enforced by 14 integration tests against real PostgreSQL.
+16. **Gift-card and loyalty schema** (`migrations/20261204140000_create_giftcard_loyalty_schema.sql`) — signed card balances with a separate non-negative overdraft limit, leases that must be positive and expire after issue, redemptions and ledger entries keyed by their source event, loyalty operations keyed by their event, one counter component per customer/replica and one balance row per customer. Enforced by 10 integration tests against real PostgreSQL.
 
 No product feature exists yet.
 
@@ -71,7 +72,7 @@ No product feature exists yet.
 |---|---|---|
 | None | — | — |
 
-Every task that has been started (T001–T011) is complete; nothing is half-implemented.
+Every task that has been started (T001–T012) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
@@ -105,7 +106,7 @@ Aptos/P2
 ├── .env.example              Safe local placeholders (validated by the config schema) — IMPLEMENTED
 ├── compose.yaml              PostgreSQL 18.7 service, named volume, health check — IMPLEMENTED
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
-├── migrations/               Versioned SQL migrations (core schema applied; financial schema T011) — IMPLEMENTED
+├── migrations/               Versioned SQL migrations (all three schema migrations applied) — IMPLEMENTED
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
@@ -129,6 +130,7 @@ Aptos/P2
 │   │   │   ├── migrations.test.ts   8 discovery, naming and checksum tests — IMPLEMENTED
 │   │   │   ├── schema.integration.test.ts   12 core-schema constraint and index tests — IMPLEMENTED
 │   │   │   ├── financial-schema.integration.test.ts  14 financial/projection constraint tests — IMPLEMENTED
+│   │   │   ├── giftcard-loyalty-schema.integration.test.ts  10 gift-card/loyalty constraint tests — IMPLEMENTED
 │   │   │   └── testing/scratch-database.ts  Test-only isolated database harness — IMPLEMENTED (excluded from build)
 │   │   ├── logging/
 │   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
@@ -283,7 +285,7 @@ Not applicable. The relevant failure mode is process: if a secret were committed
 | SQLite WAL/SHM/journal companions | Explicit patterns for `-wal`, `-shm`, `-journal` so a checkpointed journal is never committed without its database |
 | Case-insensitive filesystems (Windows, default macOS) | A file named `.ENV` would also be ignored on those filesystems because Git's matching is case-insensitive there; on Linux it would not. This is a known platform difference, not a defect for this repository |
 | Fresh checkout on another machine | `node_modules/` and `dist/` are absent by design and must be recreated from the lockfile (once T002 adds it) |
-| Reports that should be committed (Task T102) | `reports/` is ignored as generated output; the acceptance report must therefore live somewhere intentionally tracked (for example `docs/`), which the T102 record will state |
+| Reports that should be committed (T032) | `reports/` is ignored as generated output; the acceptance report must therefore live somewhere intentionally tracked (for example `docs/`), which the T032 record will state |
 | `.freebuff/` project marker | Ignored; it is Desktop tooling state and its own nested `.gitignore` also excludes it |
 
 #### 13. APIs or interfaces involved
@@ -376,7 +378,7 @@ If the lockfile is absent or out of sync, `npm ci` fails with a clear error inst
 | `node_modules` created by `npm ci` | Directory is empty and matched by the committed `node_modules/` ignore rule; it is never committed |
 | Trailing newline in `.nvmrc` | Harmless; version managers trim it |
 | npm prints machine-level config warnings | Warnings name `python`/`msvs_version` from the user's global npmrc; they are unrelated to this project and do not affect the lockfile |
-| Node 26 accidentally used | `engines.node` documents the supported range; Docker images will pin Node 24 (T101/ADR-002) |
+| Node 26 accidentally used | `engines.node` documents the supported range; Docker images will pin Node 24 (T032/ADR-002) |
 
 #### 13. APIs or interfaces involved
 
@@ -463,7 +465,7 @@ Not applicable.
 
 #### 11. Error handling and failure recovery
 
-A type error fails `typecheck` and `build` with `file(line,col): error TSxxxx` and a non-zero exit, so CI and Docker builds stop (T101). Because stale `dist/` output can survive a failed compile, `noEmitOnError` plus the ignored `dist/` directory keep the committed tree honest.
+A type error fails `typecheck` and `build` with `file(line,col): error TSxxxx` and a non-zero exit, so CI and Docker builds stop (T032). Because stale `dist/` output can survive a failed compile, `noEmitOnError` plus the ignored `dist/` directory keep the committed tree honest.
 
 #### 12. Important edge cases
 
@@ -1345,11 +1347,116 @@ Two failures occurred while writing the tests and were fixed, not worked around:
 
 ---
 
+### C.12 T012 — Gift-card and loyalty schema
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The last schema slice: gift cards with escrowed offline authority and an immutable card ledger, and the loyalty PN-counter's operation, component and balance tables. After this task every table named in `STACK.md` §5 exists.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §5.6 (cards, leases, redemptions, ledger), §5.7 (loyalty operations, components, balances), ADR-015 (global escrow bound and signed leases), ADR-016 (PN-counter convergence and debt policy), and `TODO.md` T012.
+
+#### 3. Engineering problem being solved
+
+Two idempotency problems that a schema can make impossible rather than merely discouraged: a retried redemption must not debit a card twice, and a replayed loyalty state must not add points twice. The first is solved by event identity on every debit, the second by one component row per customer/replica that a merge can only raise.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `migrations/20261204140000_create_giftcard_loyalty_schema.sql` | New. Seven tables and the active-lease index. |
+| `src/shared/db/giftcard-loyalty-schema.integration.test.ts` | New. 10 constraint tests against real PostgreSQL. |
+| `src/shared/db/financial-schema.integration.test.ts` | Migration-list assertions made robust to later migrations (`arrayContaining` instead of an exact list). |
+| `migrations/README.md` | Lists the third applied migration. |
+| `TODO.md`, `IMPLEMENTATION_LOG.md` | T012 record, verification table, schema/invariant sections, and stale task-ID fixes in Section E.2 and Section I.3. |
+
+#### 5. Responsibility of each file
+
+- `gift_cards` holds the authoritative balance and the per-card overdraft limit.
+- `gift_card_leases` holds the outstanding authority; its unclosed rows are the `R` in `R <= max(B,0) + L`.
+- `gift_card_redemptions` and `gift_card_ledger_entries` are the immutable record of what was actually spent.
+- `loyalty_operations` records each replica's fact; `loyalty_counter_components` is the merge target; `loyalty_balances` is the derived read row.
+
+#### 6. Complete execution flow
+
+No runtime flow yet. The schema defines the future lease-allocation transaction (lock the card row, sum unclosed authorizations, insert a lease with a fresh fencing epoch), the online redemption transaction (lock or conditionally update the card, insert the redemption and ledger entry, decrement the balance), and the reconciliation transaction (fence the lease, insert missing debits once, close the lease).
+
+#### 7. Business rules and validation logic
+
+- `authorized_minor > 0` and `issued_at < expires_at` make a nonsensical lease unstorable.
+- `max_offline_overdraft_minor >= 0` prevents a negative risk limit from shrinking the escrow bound.
+- `amount_minor > 0` on redemptions; `points > 0` on loyalty operations — a zero operation is a no-op that should not consume an identity.
+- `balance_minor` and `balance_points` are signed: overdraft and loyalty debt must be representable (ADR-015, ADR-016).
+- Status columns are closed lists (`ACTIVE/BLOCKED/CLOSED/OVERDRAWN`, `ACTIVE/RECONCILING/CLOSED/FENCED/QUARANTINED`, `PENDING_LEASE_CLOSE/APPLIED/REJECTED/QUARANTINED`, `ONLINE/OFFLINE`).
+- `UNIQUE (source_event_id, entry_type)` allows a debit and a later reversal for one event but never two debits.
+- A component row is unique per `(customer_id, replica_id)`, so a merge has exactly one target.
+
+#### 8. Database operations
+
+The migration creates seven tables and `idx_gift_card_leases_active` on `(card_id, status)`, which is the index a lease-allocation or reconciliation transaction uses to find unclosed authority. It inserts no rows.
+
+#### 9. Transaction boundaries
+
+The migration applies in the runner's per-file transaction. Future boundaries the schema supports: lease allocation (card row lock + lease insert), online redemption (card lock + redemption + ledger + balance), reconciliation (card and lease locks + debits + lease close), each committing atomically.
+
+#### 10. Concurrency handling
+
+The uniqueness rules are the cross-replica coordination: a duplicate redemption event or ledger entry fails regardless of which API instance handles the retry. `gift_cards.version` and `gift_card_leases.fencing_epoch` are the tokens later transactions will use; the card row lock itself is application behaviour (T023/T024).
+
+#### 11. Error handling and failure recovery
+
+Violations surface as `23503` (unknown card, lease, event, store or terminal), `23505` (duplicate redemption event, duplicate ledger effect, duplicate component or balance) and `23514` (non-positive amount or points, inverted lease window, negative overdraft limit, unknown status). Tests assert the codes directly.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Retried redemption upload | `redemption_event_id` primary key rejects the second insert |
+| Debit plus reversal for one event | Allowed by `(source_event_id, entry_type)` |
+| Offline overspend | Negative `balance_minor` is storable; the application flags it |
+| Lease issued after it expires | Rejected by `issued_at < expires_at` |
+| Lease without a store/terminal | Rejected by foreign keys |
+| Online redemption with no lease | `lease_id` is nullable |
+| Replayed loyalty state | `cumulative_component_after` merges by maximum; component row is unique per replica |
+| Two replicas for one customer | Two component rows; the balance is their merge |
+| Loyalty debt | Negative `balance_points` with `has_debt` |
+
+#### 13. APIs or interfaces involved
+
+None at runtime yet. These tables are the contract for T023 (online redemption), T024 (lease allocation), T025 (offline spend and reconciliation) and T026 (loyalty convergence).
+
+#### 14. Tests written and what they verify
+
+`src/shared/db/giftcard-loyalty-schema.integration.test.ts` (10 tests): the migration applies once and all seven tables exist; zero and negative lease authorizations and an inverted lease window are rejected (`23514`); an unknown lease status and a lease for an unregistered card are rejected (`23514`, `23503`); a negative card balance with `OVERDRAWN` is accepted while a negative overdraft limit and unknown status are rejected; non-positive redemption amounts, unknown mode and unknown status are rejected; a duplicate redemption event is rejected (`23505`) and a redemption referencing a missing lease is rejected (`23503`); a duplicate ledger effect is rejected while a different entry type is accepted; non-positive points, unknown operation type and duplicate operation identity are rejected; one component per customer/replica is enforced while another replica is accepted; a negative loyalty balance with `has_debt` is stored and a duplicate balance row is rejected.
+
+#### 15. Actual results
+
+- `npm run db:migrate` applied `20261204140000` in 38 ms; a second run logged `applied: []`, `alreadyApplied: 3`, exit 0.
+- `pg_tables` reports 24 tables; `schema_migrations` lists all three versions.
+- `npm test` → `Test Files 9 passed (9)`, `Tests 81 passed (81)`; the 44 database tests executed, none skipped.
+- `typecheck`, `lint`, `format:check`, `build` exit 0.
+
+Adding this migration broke an assertion in the T011 suite that expected exactly two applied versions; the assertion was corrected to check membership rather than an exact list, because a later migration must not fail an earlier suite. That is a test-expectation fix, not a behaviour change.
+
+#### 16. Architectural decisions and reasons
+
+- **Signed balances, non-negative limits:** the exposure model requires negative balances to be visible; making the balance unsigned would force a separate debt column that no requirement asks for.
+- **No `CHECK (balance >= 0)` on either balance table:** a constraint that can only be satisfied by hiding an overspend is worse than no constraint.
+- **Event identity on redemptions and ledger entries:** idempotency is enforced where retries land, not in a separate dedup table.
+- **`lease_id` nullable on redemptions:** online redemptions legitimately have no offline lease.
+- **Cumulative component column:** merging by maximum requires the replica's running total, not just the delta; storing only `points` would make replay non-idempotent.
+- **No automatic balance maintenance:** deriving `loyalty_balances` and card balances from their ledgers is application logic with locking; a trigger would hide the transaction boundary the later tasks must prove.
+
+---
+
 ## D. Database implementation
 
 ### D.1 Current state
 
-PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Seven tables exist: the runner's `schema_migrations` and the six core event-storage tables from T010. There is **no** sales, financial-posting, business-day, projection, gift-card, or loyalty table yet (T011/T012), no seed data, and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
+PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
 
 ### D.2 Runner-owned table: `schema_migrations`
 
@@ -1407,21 +1514,40 @@ Two constraints go beyond the DDL printed in `STACK.md` §5, because T011 requir
 
 The tables follow `STACK.md` exactly otherwise: money and sequence columns are `BIGINT` minor units, `partition_sequence` is unique per store, and totals are keyed by generation/store/day/currency.
 
-### D.5 Migration history
+### D.5 Gift-card and loyalty tables (T012, migration `20261204140000`)
+
+| Table | Purpose | Constraints that matter |
+|---|---|---|
+| `gift_cards` | Card currency, signed balance, offline overdraft limit, status, version | PK `card_id`; `max_offline_overdraft_minor >= 0`; four-state `status`; balance is signed on purpose |
+| `gift_card_leases` | Bounded, signed offline spending authority | PK `lease_id`; FKs to card/store/terminal; `authorized_minor > 0`; `issued_at < expires_at`; five-state status; `token_hash` only, never the token |
+| `gift_card_redemptions` | One row per redemption event, online or offline | PK `redemption_event_id` (FK to `pos_events`); FKs to card/store/terminal and optional lease; `amount_minor > 0`; `mode` and `status` checks |
+| `gift_card_ledger_entries` | Immutable card debits/credits | PK `entry_id`; FKs to card and `pos_events`; `UNIQUE (source_event_id, entry_type)`; four-value entry type |
+| `loyalty_operations` | Immutable per-operation facts from a replica | PK `operation_event_id` (FK to `pos_events`); `points > 0`; `cumulative_component_after >= 0`; EARN/BURN check |
+| `loyalty_counter_components` | Per-customer, per-replica PN-counter components | PK `(customer_id, replica_id)` — one merge target per replica |
+| `loyalty_balances` | Merged balance and debt flag per customer | PK `customer_id`; signed `balance_points` so debt is representable |
+
+Notes on the design, all deliberate:
+
+- **Card balances are signed and have no non-negative check.** A reconciled offline overspend must be recordable as a negative balance; clamping it would hide the exposure ADR-015 requires the system to report. The *overdraft limit* is the non-negative column.
+- **Lease authorization must be positive.** A zero or negative lease would make the escrow inequality meaningless and could be used to mint authority.
+- **`redemption_event_id` is the redemption identity.** It is the terminal-generated event ID, so a retried upload hits the primary key and cannot debit twice.
+- **`UNIQUE (source_event_id, entry_type)` on the ledger.** One event may legitimately produce a debit and a later reversal, but not two debits.
+- **Loyalty operations store `cumulative_component_after`.** Merging takes the maximum of that value, never a sum, so replaying operations converges instead of double-counting (ADR-016).
+- **No trigger maintains `loyalty_balances`.** The merge is application logic (T026); the table only guarantees one row per customer.
+
+### D.6 Migration history
 
 | Version | File | Applied in | Notes |
 |---|---|---|---|
 | `20261204120000` | `20261204120000_create_core_event_storage.sql` | Local Compose database (58 ms) and every scratch test database | First real migration; adds the six core tables and their indexes. Re-running reports it as already applied. |
 | `20261204130000` | `20261204130000_create_financial_sales_projection_schema.sql` | Local Compose database (45 ms) and every scratch test database | Adds the ten financial, sales, business-day and projection tables. Re-running reports it as already applied. |
+| `20261204140000` | `20261204140000_create_giftcard_loyalty_schema.sql` | Local Compose database (38 ms) and every scratch test database | Adds the seven gift-card and loyalty tables and the active-lease index. Re-running reports it as already applied. |
 
-### D.6 Planned schema inventory (NOT created)
+### D.7 Planned schema inventory (NOT created)
 
-| Planned table | Purpose | TODO | Status |
-|---|---|---|---|
-| `gift_cards`, `gift_card_leases`, `gift_card_redemptions`, `gift_card_ledger_entries` | Card balances, escrowed offline authority, redemptions, immutable card ledger | T012 | NOT CREATED |
-| `loyalty_operations`, `loyalty_counter_components`, `loyalty_balances` | PN-counter operations, per-replica components, merged balances | T012 | NOT CREATED |
+None. Every table named in `STACK.md` §5 now exists. Later tasks may add columns, indexes or constraints only through new migrations, and any such change is recorded in Section D with its justification.
 
-### D.7 Enforced invariants and how
+### D.8 Enforced invariants and how
 
 | Invariant | Enforced by |
 |---|---|
@@ -1441,8 +1567,18 @@ The tables follow `STACK.md` exactly otherwise: money and sequence columns are `
 | Totals are unique per generation/store/day/currency | `store_day_totals` primary key |
 | One active generation per projection | `active_projection_generation` primary key |
 | A snapshot exists once per committed sequence | `UNIQUE (projection_name, partition_key, last_committed_sequence)` |
+| A lease can never authorize zero or a negative amount | `gift_card_leases.authorized_minor > 0` |
+| A lease cannot expire before it is issued | `CHECK (issued_at < expires_at)` |
+| A card's offline overdraft limit is never negative | `gift_cards.max_offline_overdraft_minor >= 0` |
+| One redemption effect per source event | `gift_card_redemptions.redemption_event_id` primary key |
+| One ledger effect per event and entry type | `UNIQUE (source_event_id, entry_type)` |
+| A redemption amount is positive | `amount_minor > 0` |
+| One loyalty component per customer and replica | `loyalty_counter_components` primary key |
+| One loyalty balance row per customer | `loyalty_balances.customer_id` primary key |
+| A loyalty operation carries positive points | `loyalty_operations.points > 0` |
+| A card balance and a loyalty balance may be negative | Deliberately no non-negative check: overdraft and debt are recorded, not hidden |
 
-Still to be enforced by later tasks: gift-card escrow inequality, one void per sale, closed-day immutability (today a convention — no constraint stops an `UPDATE` on the close record), and totals equal to the aggregation of postings. Each will be added here with its exact constraint, lock, or trigger.
+Still to be enforced by later tasks: gift-card escrow inequality (application logic under a card-row lock, T024), one void per sale (T020), closed-day immutability (a convention today — no constraint stops an `UPDATE` on the close record), and totals equal to the aggregation of postings (T019/T027). Each will be added here with its exact constraint, lock, or trigger.
 
 ---
 
@@ -1458,18 +1594,18 @@ Specified in `STACK.md` §6; listed so the contract is discoverable and its abse
 
 | Method and path | Purpose | TODO | Status |
 |---|---|---|---|
-| `POST /api/v1/pos/events/batch` | Durable batch acceptance | T032–T037 | NOT IMPLEMENTED |
-| `GET /api/v1/pos/batches/:batchId` | Batch status and counts | T038 | NOT IMPLEMENTED |
-| `GET /api/v1/pos/events/:eventId` | Immutable event inspection | T039 | NOT IMPLEMENTED |
-| `GET /api/v1/stores/:storeId/daily-totals` | Store-day totals from active generation | T059 | NOT IMPLEMENTED |
-| `GET /api/v1/stores/:storeId/adjustments` | Late adjustments with original day links | T060 | NOT IMPLEMENTED |
-| `POST /api/v1/gift-cards/:cardId/leases` | Issue bounded offline lease | T064/T065 | NOT IMPLEMENTED |
-| `POST /api/v1/gift-cards/:cardId/redeem` | Exact online redemption | T062/T063 | NOT IMPLEMENTED |
-| `POST /api/v1/gift-card-leases/:leaseId/reconcile` | Lease reconciliation and safe close | T067 | NOT IMPLEMENTED |
-| `GET /api/v1/gift-cards/:cardId` | Card balance, commitments, exposure | Phase 8 | NOT IMPLEMENTED |
-| `GET /api/v1/loyalty/:customerId` | Loyalty totals, balance, debt flag | T072/T073 | NOT IMPLEMENTED |
-| `POST/GET /api/v1/admin/projections/rebuild` | Shadow rebuild start and status | T076–T078 | NOT IMPLEMENTED |
-| `GET /health/live`, `GET /health/ready` | Liveness and readiness | T032 | NOT IMPLEMENTED |
+| `POST /api/v1/pos/events/batch` | Durable batch acceptance | T017 | NOT IMPLEMENTED |
+| `GET /api/v1/pos/batches/:batchId` | Batch status and counts | T017 | NOT IMPLEMENTED |
+| `GET /api/v1/pos/events/:eventId` | Immutable event inspection | T017 | NOT IMPLEMENTED |
+| `GET /api/v1/stores/:storeId/daily-totals` | Store-day totals from active generation | T022 | NOT IMPLEMENTED |
+| `GET /api/v1/stores/:storeId/adjustments` | Late adjustments with original day links | T022 | NOT IMPLEMENTED |
+| `POST /api/v1/gift-cards/:cardId/leases` | Issue bounded offline lease | T024 | NOT IMPLEMENTED |
+| `POST /api/v1/gift-cards/:cardId/redeem` | Exact online redemption | T023 | NOT IMPLEMENTED |
+| `POST /api/v1/gift-card-leases/:leaseId/reconcile` | Lease reconciliation and safe close | T025 | NOT IMPLEMENTED |
+| `GET /api/v1/gift-cards/:cardId` | Card balance, commitments, exposure | T023–T025 | NOT IMPLEMENTED |
+| `GET /api/v1/loyalty/:customerId` | Loyalty totals, balance, debt flag | T026 | NOT IMPLEMENTED |
+| `POST/GET /api/v1/admin/projections/rebuild` | Shadow rebuild start and status | T027/T028 | NOT IMPLEMENTED |
+| `GET /health/live`, `GET /health/ready` | Liveness and readiness | T016 | NOT IMPLEMENTED |
 
 ---
 
@@ -1707,6 +1843,33 @@ No test was skipped: the two database suites would have printed a skip warning a
 
 No test was skipped: the third database suite would have printed a skip warning and the total would have been 57.
 
+### G.14 T012 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Third migration applies | `npm run db:migrate` | applied 1 | `version: 20261204140000`, `executionMs: 38`, exit 0 | PASS |
+| 2 | Re-run is a no-op | `npm run db:migrate` | applied 0, already applied 3 | `applied: []`, `alreadyApplied: 3`, exit 0 | PASS |
+| 3 | Tables created | `SELECT count(*) FROM pg_tables WHERE schemaname='public'` | 24 | 24 | PASS |
+| 4 | Migration history | `SELECT version FROM schema_migrations` | three versions | all three listed | PASS |
+| 5 | Non-positive lease rejected | integration test | `23514` x2 | zero and negative both rejected | PASS |
+| 6 | Inverted lease window rejected | integration test | `23514` | `23514` | PASS |
+| 7 | Unknown lease status / unknown card rejected | integration tests | `23514`, `23503` | both codes | PASS |
+| 8 | Signed card balance accepted, bad limit/status rejected | integration test | success, `23514` x2 | `-500 OVERDRAWN` stored; bad limit and status rejected | PASS |
+| 9 | Redemption amount, mode, status validated | integration test | `23514` x3 | all three rejected | PASS |
+| 10 | Redemption identity and lease reference | integration test | success then `23505`; missing lease `23503` | exactly that | PASS |
+| 11 | Ledger effect unique per event and type | integration test | success then `23505`; other type allowed | exactly that | PASS |
+| 12 | Loyalty operation validation | integration test | `23514` x3, then `23505` on duplicate | exactly that | PASS |
+| 13 | One component per customer/replica | integration test | success, `23505`, success | exactly that | PASS |
+| 14 | Loyalty balance signed, one row per customer | integration test | `-100` stored, duplicate `23505` | `-100`, `has_debt = true`, duplicate rejected | PASS |
+| 15 | Full suite | `npm test` | all pass | `Test Files 9 passed (9)`, `Tests 81 passed (81)` | PASS |
+| 16 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| T011 suite failed after adding the third migration | It asserted the exact applied-version list, so any later migration broke it | Changed the assertion to check membership (`arrayContaining`) and re-ran the suite, 81/81 passing |
+
+No test was skipped: the fourth database suite would have printed a skip warning and the total would have been 71.
+
 ---
 
 ## H. Git development history
@@ -1727,7 +1890,8 @@ No test was skipped: the third database suite would have printed a skip warning 
 | T007 environment validation | `chore/strict-typescript` | `f139489 Add environment configuration validation` | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T008 structured logging | `chore/strict-typescript` | `Add structured application logging` (single commit) | `src/shared/logging/{log-levels.ts,logger.ts,logger.test.ts}`, `src/bootstrap/config/app-config.ts`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T009 PostgreSQL service, pool and migration runner | `chore/strict-typescript` | `Add PostgreSQL service and migration runner` (single commit, `b2c2ac8`) | `compose.yaml`, `src/shared/db/{database.ts,migrations.ts}` plus their tests, `src/bootstrap/{database.ts,migrate.ts,database.test.ts}`, `src/bootstrap/config/app-config.ts` and test, `.env.example`, `package.json`, `package-lock.json`, `migrations/README.md`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T011 financial, sales and projection schema | `chore/strict-typescript` | `Add financial sales and projection schema` (single commit) | `migrations/20261204130000_create_financial_sales_projection_schema.sql`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T012 gift-card and loyalty schema | `chore/strict-typescript` | `Add gift-card and loyalty schema` (single commit) | `migrations/20261204140000_create_giftcard_loyalty_schema.sql`, `src/shared/db/giftcard-loyalty-schema.integration.test.ts`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T011 financial, sales and projection schema | `chore/strict-typescript` | `Add financial sales and projection schema` (single commit, `34a3ec5`) | `migrations/20261204130000_create_financial_sales_projection_schema.sql`, `src/shared/db/financial-schema.integration.test.ts`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit, `54808a6`) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
@@ -1756,13 +1920,13 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 |---|---|---|
 | Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
 | Pool and migration code is exercised only by tests and the CLI | Expected | The API process that consumes the pool arrives in T016 |
-| `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API, worker, and ingestion from T016/T018/T020 onward |
+| `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API (T016), ingestion (T017) and the worker (T018) |
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
-| `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
-| No test runner, so T001 verification is shell-based | Debt | Acceptable for tooling tasks; T005 introduces automated checks |
-| `reports/` ignored wholesale | Design choice | T102 must place its committed acceptance report in a tracked path (`docs/`) |
+| `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; the Docker/CI build starts from a clean tree (T032) |
+| `reports/` ignored wholesale | Design choice | The acceptance report belongs in a tracked path such as `docs/`; T032 must respect that |
+| No CI pipeline | Gap | Manual checks only; no CI task exists in `TODO.md` |
 | No CI pipeline | Gap | Manual checks only; not yet in `TODO.md` |
 | Public repository history contains the project documents | Risk | Even after switching to private, treat the earlier public exposure as a privacy event to be assessed by the owner |
 
@@ -1876,3 +2040,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T009 completed: added the PostgreSQL 18.7 Compose service, the bounded pool with transactions/health/idempotent shutdown, the timestamped SQL runner with `schema_migrations`, an advisory lock and checksum immutability, the migration CLI, 21 new tests (8 against real PostgreSQL), and the T009 record with container, durability and CLI evidence. |
 | 2026-12-04 | T010 completed: added the core POS event-storage migration (stores, terminals, batches, immutable events, processing state, dependencies, indexes), the shared scratch-database harness, 12 schema constraint tests, and replaced the log's stale "no database" section with the implemented schema inventory and enforcement map. |
 | 2026-12-04 | T011 completed: added the financial, sales and projection migration (10 tables, bigint money, posting identity and per-store sequence rules), 14 constraint tests, the updated schema/invariant documentation, and corrected the false `attempts >= 0` claim in the T010 schema table. |
+| 2026-12-04 | T012 completed: added the gift-card and loyalty migration (7 tables, signed balances, positive leases, event-keyed redemptions and ledger effects, per-replica components), 10 constraint tests, and fixed the stale task IDs in Section E.2 and Section I.3. |
