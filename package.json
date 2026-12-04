@@ -4,8 +4,17 @@
   "private": true,
   "description": "Offline-first POS ledger with gift-card protection (Aptos P2 assessment)",
   "license": "UNLICENSED",
+  "type": "module",
   "engines": {
     "node": ">=24.0.0 <25.0.0"
   },
-  "packageManager": "npm@12.0.2"
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "packageManager": "npm@12.0.2",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
 }
