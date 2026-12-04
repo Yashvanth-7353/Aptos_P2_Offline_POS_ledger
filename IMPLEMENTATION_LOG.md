@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting) and T005 (unit testing) are complete and verified.** The repository has a compiling TypeScript project with a working test suite: `npm run typecheck`, `npm run build`, `npm run lint`, `npm run format:check`, `npm test` and `npm run test:coverage` all exit 0, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, and no worker.
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin), T003 (strict TypeScript), T004 (formatting and linting), T005 (unit testing) and T006 (source directory skeleton) are complete and verified.** The repository has a compiling TypeScript project with a working test suite and an explicit layer map: `npm run typecheck`, `npm run build`, `npm run lint`, `npm run format:check`, `npm test` and `npm run test:coverage` all exit 0. There is still no product code, no HTTP server, no database, and no worker; `src/` contains only `shared/service-info.ts` plus boundary documentation.
 
 ---
 
@@ -36,9 +36,9 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003, T004, T005 |
-| Current task ID | None in progress. Next task is **T006** — Create the agreed source directory skeleton |
-| Remaining major tasks | T006–T104 (Phases 0–12 of `TODO.md`) |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006 |
+| Current task ID | None in progress. Next task is **T007** — Add environment configuration validation |
+| Remaining major tasks | T007–T104 (Phases 0–12 of `TODO.md`) |
 | Application run status | Not runnable as a service. Typecheck, build, lint, format and test checks all pass (2 unit tests); no HTTP server, worker, or simulator exists. |
 | Test status | Vitest installed; 2 unit tests in 1 file, all passing headlessly; coverage reporting works (100% of the single source file). No integration, concurrency, replay, or failure tests yet. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
@@ -54,6 +54,7 @@
 5. **Strict TypeScript compilation contract** (`tsconfig.json`, `src/shared/service-info.ts`, `package.json` scripts) — strict flags enabled with no escape hatches, explicit `src`/`dist` layout, and an emitted ESM artifact verified to load under Node 24. No strict option is disabled.
 6. **Formatting and lint contract** (`eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`) — one Prettier style, type-aware ESLint rules (verified to reject `any` and unawaited promises), and LF line endings on every platform.
 7. **Unit test runner** (`vitest`, `@vitest/coverage-v8`, `tsconfig.build.json`) — three npm scripts plus a first real test; the production build config excludes test files so tests are typechecked but never compiled into `dist/`.
+8. **Source directory skeleton with boundary documentation** (`src/README.md`, `src/bootstrap/`, `src/api/`, `src/workers/`, `src/modules/`, `migrations/`) — each directory states its responsibility, allowed dependencies, and forbidden imports; no empty per-module trees were created in advance.
 
 No product feature exists yet.
 
@@ -95,14 +96,20 @@ Aptos/P2
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
+├── migrations/               Versioned SQL migrations (README now, first migration T012) — SKELETON
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
 ├── tsconfig.build.json       Production build (excludes tests) — IMPLEMENTED
 ├── src/
-│   └── shared/
-│       ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
-│       └── service-info.test.ts  First unit test (Vitest) — IMPLEMENTED
+│   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
+│   ├── api/                  HTTP adapter (README only until T032) — SKELETON
+│   ├── bootstrap/            Composition root (README only until T007/T010) — SKELETON
+│   ├── modules/              Business modules (README only until the first module) — SKELETON
+│   ├── shared/
+│   │   ├── service-info.ts       Service name constant (log/health label) — IMPLEMENTED
+│   │   └── service-info.test.ts  First unit test (Vitest) — IMPLEMENTED
+│   └── workers/              Background workers (README only until T040) — SKELETON
 ├── coverage/                 Coverage report (ignored, not committed)
 └── dist/                     Build output (ignored, not committed)
 ```
@@ -649,6 +656,96 @@ None. The npm scripts are the interface.
 - **`vitest` and `@vitest/coverage-v8` pinned exactly** like every other tool, so a reviewer gets the same results.
 - **Non-watch `test` script:** the acceptance criterion is a headless run, so the default script must never hang a pipeline.
 
+### C.6 T006 — Source directory skeleton
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+Establish the documented layer boundaries physically, so the next tasks place code in the right place and a reviewer can see where each component belongs.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §3 fixes the layer structure and the dependency direction; `CONVENTIONS.md` §3 requires DDD boundaries with dependency inversion and forbids over-engineering; `TODO.md` T006 requires only the directories needed initially and no purposeless placeholder folders.
+
+#### 3. Engineering problem being solved
+
+A modular monolith only stays modular if the boundaries exist before the code. Creating them late means business logic ends up in the HTTP adapter or SQL leaks into domain code, which is exactly the failure `STACK.md` §3 is written to prevent.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `src/README.md` | New. The layer map: directory purposes, dependency-direction table, module ownership, directory policy. |
+| `src/bootstrap/README.md` | New. Composition-root responsibilities and rules. |
+| `src/api/README.md` | New. HTTP adapter responsibilities and rules. |
+| `src/workers/README.md` | New. Worker responsibilities and rules. |
+| `src/modules/README.md` | New. Module-internal layer structure and port/transaction rules. |
+| `migrations/README.md` | New. Migration naming, immutability, and runner contract. |
+
+No source file, dependency, or script was added or changed.
+
+#### 5. Responsibility of each file
+
+- `src/README.md` is the single map. It lists every directory that may exist in `src/`, states which layer may depend on which, and records the directory policy (a directory appears with its first real file).
+- The four layer READMEs state what will be built there and what is forbidden there, so a future task cannot plausibly put SQL in `api/` or Fastify in `domain/` "because it was unclear".
+- `migrations/README.md` fixes the SQL naming and immutability rules before any migration exists, so T011/T012 start from a convention instead of inventing one under time pressure.
+
+#### 6. Complete execution flow
+
+There is no runtime flow. The skeleton is structure plus documentation; the npm gates run exactly as before.
+
+#### 7. Business rules and validation logic
+
+- Layer dependency direction from `STACK.md` §3 is written down as an explicit allow/forbid table.
+- A module folder is created with its first real implementation. Empty per-module trees are not committed.
+- Tests stay colocated (`*.test.ts`), so `tests/` is deliberately not created.
+
+#### 8. Database operations
+
+None. `migrations/` holds documentation only; the first migration arrives with T012.
+
+#### 9. Transaction boundaries
+
+None in code. The module README records the rule that an application use case owns the transaction and passes transaction-scoped repositories to collaborators.
+
+#### 10. Concurrency handling
+
+Not applicable.
+
+#### 11. Error handling and failure recovery
+
+Not applicable to structure. The documented boundary rules are the preventive control for the failure mode where SQL or HTTP concerns leak into domain logic.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Git cannot track empty directories | Placeholder `.gitkeep` files were rejected; each created directory contains real boundary documentation instead of an empty marker |
+| 13 planned modules × 4 layers = 52 empty directories | Deliberately not created; module trees appear with their first implementation |
+| `tests/` tree suggested by `STACK.md` §3 | Not created, because `CONVENTIONS.md` §4 allows colocated tests and T005 adopted colocation; the choice is recorded in `src/README.md` |
+| `pos-simulator/` and `harness/` | Deferred to Phase 3 and Phase 11; creating them now would be placeholders |
+| Import-boundary enforcement | Documented and review-enforced now; a lint rule over zero module files would prove nothing, so it is added when the first module lands |
+
+#### 13. APIs or interfaces involved
+
+None.
+
+#### 14. Tests written and what they verify
+
+No new tests: the skeleton contains no behaviour. The existing suite and all gates were re-run to prove the layout did not disturb the build (Section G.8).
+
+#### 15. Actual results
+
+`find src migrations -type d` shows `src`, `src/api`, `src/bootstrap`, `src/modules`, `src/shared`, `src/workers`, `migrations`. `npm test` 2/2 passing, `lint`, `format:check` and `typecheck` all exit 0.
+
+#### 16. Architectural decisions and reasons
+
+- **Boundary documentation instead of empty folders:** the task forbids purposeless placeholders, and 52 empty directories would be exactly that. Each directory that exists now has a documented purpose.
+- **`src/README.md` as the single map:** one authoritative file is easier to keep true than six overlapping ones, and it is the file a new agent reads first.
+- **`migrations/` created now with its conventions:** the directory is on the critical path (T011/T012) and its immutability rule is easiest to state before pressure arrives.
+- **Deferring `pos-simulator/`, `harness/`, `tests/`:** each belongs to a later phase or was replaced by colocation; creating them now would add directories nothing writes to.
+
 ---
 
 ## D. Database implementation
@@ -821,6 +918,18 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 
 `test:watch` was **not executed**: it is an interactive watcher that never exits, so running it in this non-interactive session would only prove that it can be started. Its script content (`vitest`) is the documented Vitest watch entry point, and the non-watch sibling is verified above.
 
+### G.8 T006 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Only intended directories exist | `find src migrations -type d` | documented layers only | `src`, `src/api`, `src/bootstrap`, `src/modules`, `src/shared`, `src/workers`, `migrations` | PASS |
+| 2 | No empty placeholder directory | `find src migrations -type f` | every directory holds real content | each directory contains a README or source file; no `.gitkeep` | PASS |
+| 3 | Tests unaffected | `npm test` | 2 passing | `Test Files 1 passed (1)`, `Tests 2 passed (2)`, exit 0 | PASS |
+| 4 | Lint unaffected | `npm run lint` | exit 0 | exit 0 | PASS |
+| 5 | Formatting unaffected | `npm run format:check` | exit 0 | exit 0 | PASS |
+| 6 | Typecheck unaffected | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 7 | Working tree | `git status --short` | only the new skeleton paths | `migrations/`, `src/README.md`, `src/api/`, `src/bootstrap/`, `src/modules/`, `src/workers/` | PASS |
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -839,6 +948,7 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T004 formatting and linting | `chore/strict-typescript` | `0799a58 Add formatting and linting` (single commit carrying code, configs and records per the owner's request to limit commit count) | `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.gitattributes`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T005 unit testing | `chore/strict-typescript` | `Add Vitest unit testing` (single commit) | `src/shared/service-info.test.ts`, `tsconfig.build.json`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | Redundant branch removed | — | — | remote and local `chore/project-setup` deleted after confirming `chore/strict-typescript` contains its commits | — |
+| T006 source skeleton | `chore/strict-typescript` | `Add source directory skeleton` (single commit) | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -963,3 +1073,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T003 completed: added the strict compiler contract, ESM decision, first source module, and the T003 record with probe-based evidence that `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are enforced. |
 | 2026-12-04 | T004 completed: added the Prettier and flat, type-aware ESLint contract, LF normalisation, the `format`/`format:check`/`lint` scripts, and the T004 record with probe-based evidence that `no-explicit-any` and `no-floating-promises` fire. |
 | 2026-12-04 | T005 completed: added Vitest with `test`/`test:watch`/`test:coverage`, a colocated first unit test, `tsconfig.build.json` to keep tests out of `dist/`, and the T005 record with headless and coverage evidence. |
+| 2026-12-04 | T006 completed: created the layer directories with boundary documentation (`src/README.md`, layer READMEs, `migrations/README.md`), deliberately without empty per-module placeholder trees, and recorded the directory policy. |
