@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import { AppError } from '../../../shared/errors/app-error.js';
+import {
+  lockStoreLedger,
+  STORE_DAY_TOTALS_PROJECTION,
+} from '../../business-days/infrastructure/business-day-ledger.js';
 
 /**
  * Shared financial-ledger writes for the sales module.
@@ -12,12 +16,15 @@ import { AppError } from '../../../shared/errors/app-error.js';
  * (`STACK.md` §5.4, §5.5).
  */
 
-export const PROJECTION_NAME = 'STORE_DAY_TOTALS';
+export const PROJECTION_NAME = STORE_DAY_TOTALS_PROJECTION;
 
-export interface StoreClock {
-  readonly timezone: string;
-  readonly business_day_cutoff: string;
-}
+// The store clock is owned by the stores module; re-exported here so existing imports keep working.
+export {
+  loadStoreClock as loadStore,
+  type StoreClock,
+} from '../../stores/infrastructure/store-clock.js';
+
+export { lockStoreLedger };
 
 export type PostingType = 'SALE' | 'RETURN' | 'VOID_REVERSAL' | 'LATE_ADJUSTMENT';
 export type PostingCategory = 'SALES' | 'RETURNS' | 'VOIDS' | 'ADJUSTMENTS';
@@ -33,22 +40,6 @@ export interface AppendPostingInput {
   readonly postingBusinessDay: string;
   readonly currencyCode: string;
   readonly referencePostingId?: string;
-}
-
-export async function loadStore(client: PoolClient, storeId: string): Promise<StoreClock> {
-  const result = await client.query<StoreClock>(
-    `SELECT timezone, to_char(business_day_cutoff, 'HH24:MI') AS business_day_cutoff
-       FROM stores
-      WHERE store_id = $1`,
-    [storeId],
-  );
-  const row = result.rows[0];
-
-  if (row === undefined) {
-    throw new AppError('BUSINESS_RULE_VIOLATION', `Unknown store ${storeId}`);
-  }
-
-  return row;
 }
 
 /** Append one immutable posting and return the store-day business day it was booked into. */
@@ -168,18 +159,22 @@ export async function applyProjection(
 }
 
 async function nextPartitionSequence(client: PoolClient, storeId: string): Promise<string> {
+  // The caller holds the store ledger lock (`lockStoreLedger`), so a plain increment is safe and
+  // the committed per-store sequence is still allocated inside the posting transaction.
   const result = await client.query<{ last_committed_sequence: string }>(
-    `INSERT INTO projection_partition_offsets (projection_name, partition_key, last_committed_sequence)
-     VALUES ($1, $2, 1)
-     ON CONFLICT (projection_name, partition_key)
-     DO UPDATE SET last_committed_sequence = projection_partition_offsets.last_committed_sequence + 1
-     RETURNING last_committed_sequence::text AS last_committed_sequence`,
+    `UPDATE projection_partition_offsets
+        SET last_committed_sequence = last_committed_sequence + 1
+      WHERE projection_name = $1 AND partition_key = $2
+      RETURNING last_committed_sequence::text AS last_committed_sequence`,
     [PROJECTION_NAME, storeId],
   );
   const row = result.rows[0];
 
   if (row === undefined) {
-    throw new AppError('INTERNAL_ERROR', 'Could not allocate a posting sequence');
+    throw new AppError(
+      'INTERNAL_ERROR',
+      'The store ledger lock must be held before a posting can be appended',
+    );
   }
 
   return row.last_committed_sequence;

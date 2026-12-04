@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **243 tests pass**, including 86 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **266 tests pass**, including 99 integration tests that ran against a real PostgreSQL server.
 
-Both process roles run: the API accepts terminal batches and the worker settles sale, return and void batches into aggregates, postings and store-day totals, resolving corrections that arrived before their sale. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
+Three process roles run: the API accepts terminal batches, the worker settles sale, return and void batches into aggregates, postings and store-day totals and resolves corrections that arrived before their sale, and `day-close` seals a store's business day at its local 02:00 boundary and turns later effects into adjustments. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/sales/*`, `modules/business-days/*`, `modules/stores/*`, `modules/simulator/*`, `workers/batch/*`, `main.ts`, `bootstrap/{api.ts,worker.ts,day-close.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
 ---
 
@@ -35,15 +35,15 @@ Both process roles run: the API accepts terminal batches and the worker settles 
 
 | Item | State |
 |---|---|
-| Current development phase | Phase 4 — Central processing and sale/return/void accounting |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018 |
-| Current task ID | None in progress. Next task is **T021** — Implement business-day close and late adjustments |
-| Remaining major tasks | T020–T032 (Phases 4–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. There is no runnable POS simulator process. 243 tests pass. |
-| Test status | Vitest; 243 tests in 30 files, all passing headlessly. 157 are unit tests, including 22 against throw-away SQLite files; 86 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas and two workers. No replay or failure-injection tests yet. |
-| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
-| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
-| Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
+| Current development phase | Phase 5 — Business-day close, late adjustments and reporting |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021 |
+| Current task ID | None in progress. Next task is **T022** — Implement daily totals and adjustment query APIs |
+| Remaining major tasks | T022–T032 (Phases 5–10 of `TODO.md`) |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 266 tests pass. |
+| Test status | Vitest; 266 tests in 33 files, all passing headlessly. 167 are unit tests, including 22 against throw-away SQLite files; 99 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 10 business-day close, 3 close/post concurrency) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
+| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables plus one view exist: `schema_migrations` plus every table in `STACK.md` §5, and six migrations are applied. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data. |
+| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`; it is not merged. |
+| Known blockers | None for Phase 5. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
 
@@ -75,6 +75,7 @@ Both process roles run: the API accepts terminal batches and the worker settles 
 
 23. **Sale processing, postings and store-day projection** (`src/modules/sales/**`, `src/harness/verification/totals-oracle.ts`, migration `20261204150000`) — validates the stored sale payload against its header amount, creates the sale and line aggregates idempotently, computes the store-local business day, appends one signed `SALE` posting per sale with a committed per-store sequence, and updates the active store-day totals generation in the same transaction. A database trigger rejects every `UPDATE` or `DELETE` on `financial_postings`. The independent oracle recomputes expected totals from scenario inputs. Verified with 15 tests plus an end-to-end run of the real `worker` role.
 24. **Return and void corrections** (`src/modules/sales/**`, migration `20261204160000`) — a return writes a compensating `RETURN` posting and moves the projection's returns bucket, capping both per-line and aggregate returned amounts; a void writes a `VOID_REVERSAL` posting for the unreturned remainder and marks the sale `VOIDED`. A correction that arrives before its sale is parked in `event_dependencies` as `PENDING_DEPENDENCY`; posting the sale settles its unresolved dependants in occurrence order in the same transaction, so a void-before-sale leaves a visible sale and reversal and a net of zero. Over-returns, second voids and voids after a partial return never post; the last is quarantined. `v_operational_exceptions` lists unresolved dependencies with their age and quarantined events. Verified with 15 new tests (6 unit, 9 PostgreSQL integration).
+25. **Business-day posting, closing and late adjustments** (`src/modules/business-days/**`, `src/modules/stores/infrastructure/store-clock.ts`, `src/shared/time/business-day.ts`, `src/modules/sales/infrastructure/**`, migration `20261204170000`) — every posting and every close takes the same per-store ledger lock and then the `business_days` row, so they are totally ordered for one store. An effect whose original day is still `OPEN` posts there; a `CLOSED` day sends it to the first day after it that is not closed as `LATE_ADJUSTMENT`/`ADJUSTMENTS`, keeping `original_business_day` and, for corrections, `reference_posting_id`. The close is one transaction (`OPEN -> CLOSING -> CLOSED`) that snapshots totals from `financial_postings`, counts unresolved dependencies and undrained batches, and writes an append-only close record with a canonical SHA-256. Repeating or racing a close returns the stored record. `CLOSED` days and close records reject `UPDATE`/`DELETE` in the database. Verified with 23 new tests (10 unit, 13 PostgreSQL), including both close/post lock orders.
 
 No user-facing product feature exists yet.
 
@@ -88,11 +89,11 @@ Every task that has been started (T001–T020) is complete; nothing is half-impl
 
 ### A.4 Not yet implemented
 
-Everything the product requires: the remaining business domains (gift cards online and offline, loyalty), business-day close and late adjustments, projection rebuild/hashing/snapshots, the POS simulator process and its concrete HTTP transport (its durable local store and offline batch uploader exist), the full assessment harness, the optional explorer, a totals read API, Docker Compose orchestration beyond the API, worker and PostgreSQL services, `README.md`, and `DESIGN.md`.
+Everything the product requires: the remaining business domains (gift cards online and offline, loyalty), projection rebuild/hashing/snapshots, the POS simulator process and its concrete HTTP transport (its durable local store and offline batch uploader exist), the full assessment harness, the optional explorer, a totals read API, Docker Compose orchestration beyond the API, worker and PostgreSQL services, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints, and `node dist/main.js worker` starts the sale, return and void worker. There is no simulator process and no totals API yet. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints, `node dist/main.js worker` starts the sale, return and void worker, and `node dist/main.js day-close` closes every due store-day. There is no simulator process and no totals API yet. Section J lists exactly what can be executed today.
 
 ---
 
@@ -1953,9 +1954,72 @@ A correction whose sale has no aggregate is stored in `event_dependencies` (`RET
 
 ---
 
+### C.21 T021 — Business-day posting, closing and close/post concurrency
+
+**Status:** IMPLEMENTED and verified. The daily-totals and adjustment read APIs are T022.
+
+#### 1. Feature name and purpose
+
+Seal each store's business day at its local 02:00 boundary and keep it sealed. An effect that arrives after the close is booked in the first later open day as an adjustment that still names the day it happened, so a published report is never rewritten.
+
+#### 2. Related Aptos requirement
+
+`PROJECT.md` R4 and §7.4; `STACK.md` §5.4 (close records, `LATE_ADJUSTMENT`/`ADJUSTMENTS`), §7.4 (close workflow), §9.3 invariants 6–8; ADR-010; `TODO.md` T021.
+
+#### 3. Engineering problem being solved
+
+Closing and posting race. If a close reads totals while a posting is still writing, an event can be missed by the report and still be booked into the day it belongs to — silently changing a number finance has already seen. Both operations therefore serialise on the same rows, and the posting decision is a function of the day status read under that lock.
+
+#### 4. Files
+
+| File | Purpose |
+|---|---|
+| `src/modules/business-days/domain/business-day-status.ts` | `OPEN -> CLOSING -> CLOSED` guard, bucket folding, canonical close snapshot and hash |
+| `src/modules/business-days/infrastructure/business-day-ledger.ts` | Store ledger lock, lazy day creation, posting-day walk, closed-day snapshot, due-day query |
+| `src/modules/business-days/application/business-day-closer.ts` | Close use-case port and result types |
+| `src/modules/business-days/infrastructure/postgres-business-day-closer.ts` | One bounded transaction per close; `closeInTransaction` for a caller-owned transaction |
+| `src/modules/business-days/infrastructure/business-day-close-worker.ts` | Bounded poll loop; one transaction per day; failures logged and retried |
+| `src/bootstrap/day-close.ts`, `src/main.ts`, `src/bootstrap/database.ts` | The `day-close` process role and its pool label |
+| `src/modules/stores/infrastructure/store-clock.ts` | The one store zone/cutoff read port, now shared by sales and business-days |
+| `src/shared/time/business-day.ts` | Added `shiftBusinessDay` (pure UTC date arithmetic); the 02:00 half-open calendar is unchanged |
+| `src/modules/sales/infrastructure/sales-ledger.ts` | Exposes the store-ledger lock; the sequence is now an increment on the locked row |
+| `src/modules/sales/infrastructure/sales-batch-processor.ts` | Resolves the posting day per effect; emits late adjustments; idempotency lookup ignores posting type |
+| `migrations/20261204170000_create_business_day_close_guards.sql` | Append-only close records, sealed `CLOSED` days, `CLOSED` requires `closed_at`/`close_hash` |
+| 3 test files | 10 unit, 10 close integration, 3 concurrency integration |
+
+#### 5. Contracts
+
+**Posting day.** `resolvePostingDay` creates the store-day row if it is missing (`ON CONFLICT DO NOTHING`) and reads its status `FOR UPDATE`. `OPEN` receives the effect. Anything else walks forward one day at a time until a non-closed day is found; that day gets the posting with `posting_type = LATE_ADJUSTMENT`, `category = ADJUSTMENTS`, the original day preserved, and a signed amount (`+` for a late sale, `−` for a late return or void). The walk is bounded at 3,660 days. Corrections also set `reference_posting_id` to the sale's own posting.
+
+**Close.** One transaction: store ledger lock → day row lock → (if already `CLOSED`) return the stored record and write nothing → `OPEN -> CLOSING` → aggregate totals from `financial_postings` for that posting day → count unresolved dependencies in the day's window and undrained accepted batches → insert the close record with canonical JSON and SHA-256 and `accepted_batch_watermark` = close start → `CLOSING -> CLOSED` with `closed_at`, `close_hash` and `unresolved_dependency_count` → commit. `CLOSING` is transaction-scoped and never committed, so a crash leaves `OPEN` with no record and the retry is safe; a durably `CLOSING` day would need a recovery protocol and nothing requires one.
+
+**Lock order.** (1) `projection_partition_offsets` for `(STORE_DAY_TOTALS, store)` — the per-store ledger lock, always first, already the row every posting updates; (2) `business_days` rows; (3) `sale_aggregates`, then `sale_line_aggregates`. Because every posting and every close takes (1) first, transactions for one store are totally ordered and a cycle is impossible. The worker's `SKIP LOCKED` claim is on `ingestion_batches`, which the closer only reads, so it cannot close a cycle either.
+
+**Unresolved dependencies at close.** They do not block the close. They are counted in `business_days.unresolved_dependency_count` and listed by event id in the close snapshot, together with the undrained-batch count, so nothing is silently dropped. When the sale later arrives the existing resolver settles the correction through the posting-day policy, so it becomes an adjustment in the then-open day; the closed record is untouched.
+
+**Immutability.** `financial_postings` was already append-only. Migration `20261204170000` extends the same rule to `business_day_close_records` and rejects any `UPDATE`/`DELETE` of a `CLOSED` `business_days` row, plus a constraint that a `CLOSED` day carries `closed_at` and `close_hash`.
+
+**Idempotency.** A posting is looked up by `(source_event_id, posting_line_key)` without the posting type, so a replay never re-decides the on-time/late case and never adds a second row. A repeated close returns the stored record (same `close_id`, hash and `closed_at`) and writes nothing. A failed close leaves no partial state.
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/business-days` → 23 passed in 3 files.
+- `npm test` → 266 passed in 33 files.
+- `typecheck`, `lint`, `format:check`, `build` → exit 0.
+- `npm run db:migrate` applied `20261204170000` to the local Compose database (14 ms); six migrations now applied.
+- The real `day-close` role (`node dist/main.js day-close`) closed a seeded due day in a throw-away database: log line `{"msg":"business day closed","storeId":"STORE-E2E","businessDay":"2026-11-30","totalsSha256":"d6aeae0a…"}`, `business_days.status = CLOSED` with a 64-character `close_hash`, and one close record with `totals: []`. The database was dropped afterwards.
+- The write lock was proven in both directions: a posting holding the locks makes the close wait 300 ms and then include the sale; a close holding them makes the posting wait and then book a `LATE_ADJUSTMENT` on the next day.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `no-unsafe-assignment` / `no-unsafe-return` in the new test file | `pool.query` without a row type returns `any` | Every helper declares its row interface and passes it as the generic |
+| A race assertion read `posting?.day ?? '' > businessDay` | `??` binds looser than `>`, so the comparison was part of the fallback | Parenthesised the comparison |
+
+---
+
 ### D.1 Current state
 
-PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
+PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data. Concrete repositories now issue the application SQL: ingestion (`postgres-ingestion-repository.ts`), sales and business-day posting (`sales-ledger.ts`, `business-day-ledger.ts`), terminal authentication and the `SELECT 1` health probe.
 
 ### D.2 Runner-owned table: `schema_migrations`
 
@@ -2041,6 +2105,9 @@ Notes on the design, all deliberate:
 | `20261204120000` | `20261204120000_create_core_event_storage.sql` | Local Compose database (58 ms) and every scratch test database | First real migration; adds the six core tables and their indexes. Re-running reports it as already applied. |
 | `20261204130000` | `20261204130000_create_financial_sales_projection_schema.sql` | Local Compose database (45 ms) and every scratch test database | Adds the ten financial, sales, business-day and projection tables. Re-running reports it as already applied. |
 | `20261204140000` | `20261204140000_create_giftcard_loyalty_schema.sql` | Local Compose database (38 ms) and every scratch test database | Adds the seven gift-card and loyalty tables and the active-lease index. Re-running reports it as already applied. |
+| `20261204150000` | `20261204150000_create_posting_immutability_guard.sql` | Local Compose database (17 ms, applied during T021 because it predated the local migration run) and every scratch test database | Trigger rejecting `UPDATE`/`DELETE` on `financial_postings`. |
+| `20261204160000` | `20261204160000_create_operational_exception_view.sql` | Local Compose database (21 ms, applied during T021) and every scratch test database | `v_operational_exceptions`: unresolved dependencies with age, and quarantined events. |
+| `20261204170000` | `20261204170000_create_business_day_close_guards.sql` | Local Compose database (14 ms) and every scratch test database | Append-only close records, sealed `CLOSED` days, and `CLOSED` requires `closed_at`/`close_hash`. |
 
 ### D.7 Planned schema inventory (NOT created)
 
@@ -2063,6 +2130,10 @@ None. Every table named in `STACK.md` §5 now exists. Later tasks may add column
 | One committed sequence per store | `UNIQUE (store_id, partition_sequence)` |
 | A posting never lands before its original business day | `CHECK (posting_business_day >= original_business_day)` |
 | One close record per store and business day, only for an existing day | `UNIQUE (store_id, business_day)` + foreign key to `business_days` |
+| A close record is never updated or deleted | Trigger `business_day_close_records_append_only` (T021) |
+| A `CLOSED` business day is never updated or deleted | Trigger `business_days_closed_immutable` (T021) |
+| A `CLOSED` day carries its evidence | `CHECK (status <> 'CLOSED' OR (closed_at IS NOT NULL AND close_hash IS NOT NULL))` |
+| A financial posting is never updated or deleted | Trigger `financial_postings_append_only` (T019) |
 | Totals are unique per generation/store/day/currency | `store_day_totals` primary key |
 | One active generation per projection | `active_projection_generation` primary key |
 | A snapshot exists once per committed sequence | `UNIQUE (projection_name, partition_key, last_committed_sequence)` |
@@ -2077,7 +2148,7 @@ None. Every table named in `STACK.md` §5 now exists. Later tasks may add column
 | A loyalty operation carries positive points | `loyalty_operations.points > 0` |
 | A card balance and a loyalty balance may be negative | Deliberately no non-negative check: overdraft and debt are recorded, not hidden |
 
-Still to be enforced by later tasks: gift-card escrow inequality (application logic under a card-row lock, T024), one void per sale (T020), closed-day immutability (a convention today — no constraint stops an `UPDATE` on the close record), and totals equal to the aggregation of postings (T019/T027). Each will be added here with its exact constraint, lock, or trigger.
+Still to be enforced by later tasks: gift-card escrow inequality (application logic under a card-row lock, T024) and totals equal to the aggregation of postings (T027). Each will be added here with its exact constraint, lock, or trigger.
 
 ---
 
@@ -2575,6 +2646,31 @@ No test was skipped: every sales test ran against a scratch PostgreSQL database,
 
 No test was skipped: every return/void test ran the real worker against a scratch PostgreSQL database and a later sale was processed by a fresh worker to model a restart. The process-level API + worker run was not repeated for T020; those integration tests exercise the same `BatchWorker` transaction path.
 
+### G.23 T021 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Test / command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | 01:59:59 local | integration (America/New_York) | previous business day | posting day `2026-12-04` for `2026-12-05T06:59:59Z` | PASS |
+| 2 | 02:00:00 local | integration (America/New_York) | new business day | posting day `2026-12-05` | PASS |
+| 3 | 02:00:01 local | integration (America/New_York) | new business day | posting day `2026-12-05` | PASS |
+| 4 | Non-UTC zone at the cutoff | integration (Asia/Kolkata, +05:30) | 20:29:59Z → `2026-12-04`; 20:30:00Z and 20:30:01Z → `2026-12-05` | exactly that | PASS |
+| 5 | Late sale after close | integration | Tuesday `+450`, Monday unchanged | `LATE_ADJUSTMENT/ADJUSTMENTS +450`, original `2026-11-30`, posting `2026-12-01`; Tuesday adjustments/net `450`; Monday record, row and totals byte-identical | PASS |
+| 6 | Late return after close | integration | negative adjustment linked to the sale | `-500` on `2026-12-01`, `reference_posting_id` = the sale posting, Monday totals `1250` | PASS |
+| 7 | Repeated close | integration | one record, no write | same `close_id`, hash and `closed_at`; `alreadyClosed: true`; one row | PASS |
+| 8 | Concurrent close | integration (two transactions) | one consistent record | both returned the same `close_id` and hash; exactly one of them created it | PASS |
+| 9 | Failed close | integration (`closeInTransaction` + thrown error) | day stays OPEN, retry succeeds | status `OPEN`, no close record; retry closed with `sales = 1250` | PASS |
+| 10 | Unresolved dependency at close | integration | counted, then settled later | snapshot `{count: 1, eventIds: [return]}`; after the sale arrived both posted as adjustments `+1250`/`−500` and the record was unchanged | PASS |
+| 11 | Posting before close | integration (two pools, barrier) | close waits, then includes the sale | close blocked ≥300 ms, then `sales = 1250`, posting day `2026-12-04` | PASS |
+| 12 | Close before posting | integration (two pools, barrier) | posting waits, then adjusts | posting blocked ≥300 ms, then `LATE_ADJUSTMENT` on `2026-12-05`; closed day has no totals row | PASS |
+| 13 | Repeated race | integration (three racing pairs) | no lost or double effect | every event had exactly one posting, in the closed day or a later adjustment day | PASS |
+| 14 | Closed-day immutability | integration | UPDATE/DELETE refused | `/is CLOSED and cannot change/`, `/is CLOSED and cannot be deleted/`, `/append-only/`; totals unchanged | PASS |
+| 15 | Scheduled close | integration (`BusinessDayCloseWorker.runOnce`) | closes due days only | `2026-11-30` closed, `2026-12-02` still `OPEN` | PASS |
+| 16 | Real process role | `node dist/main.js day-close` against a throw-away database | closes the seeded day | `business day closed` log line, `CLOSED`, 64-hex `close_hash`, one close record; database dropped | PASS |
+| 17 | Full suite | `npm test` | all pass | `Test Files 33 passed (33)`, `Tests 266 passed (266)` | PASS |
+| 18 | Gates | `typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped. Both close/post interleavings were forced with a barrier rather than relying on timing, and one test repeats the race without a barrier. The integration tests ran against real PostgreSQL; the close worker test used the real closer and a real `business_days` row.
+
 ---
 
 ## H. Git development history
@@ -2605,11 +2701,12 @@ No test was skipped: every return/void test ran the real worker against a scratc
 | T017 idempotent batch ingestion | `chore/strict-typescript` | `Add idempotent batch ingestion API` (single commit) | `src/modules/ingestion/**`, `src/api/{ingestion-routes.ts,ingestion-routes.test.ts,app.ts,app.test.ts,terminal-auth.test.ts}`, `src/bootstrap/api.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T018 batch worker lifecycle | `chore/strict-typescript` | `Add database-backed batch worker` (single commit) | `src/workers/batch/**`, `src/bootstrap/worker.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T019 sale processing and postings | `chore/strict-typescript` | `Add sale processing and store-day postings` (single commit) | `src/modules/sales/**`, `src/harness/verification/**`, `migrations/20261204150000_*`, `src/main.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T020 return/void corrections | `chore/strict-typescript` | `Add return and void corrections` (single commit) | `src/modules/sales/**`, `migrations/20261204160000_*`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T020 return/void corrections | `chore/strict-typescript` | `Add return and void corrections` (single commit) | `src/modules/sales/**`, `migrations/20261204160000_*`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | Yes — via PR #1 (`3d45e33`) |
+| T021 business-day close and late adjustments | `feature/business-day-close` | `Add business day closing` (single commit, see `git log --oneline -1`) | `src/modules/business-days/**`, `src/modules/stores/infrastructure/store-clock.ts`, `src/shared/time/business-day.ts`, `src/modules/sales/infrastructure/{sales-ledger.ts,sales-batch-processor.ts}`, `src/bootstrap/{day-close.ts,database.ts}`, `src/main.ts`, `migrations/20261204170000_*`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
-Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
+Push status: `chore/project-setup` and `chore/strict-typescript` were pushed after the owner made the repository private; `chore/strict-typescript` was merged to `main` through PR #1 at `3d45e33` with the owner's approval. `feature/business-day-close` was created from that commit and its T021 commit is pushed to the same branch. No force-push was used.
 
-`main` has advanced only by the initial documentation commit. No merge into `main` has occurred, and none will occur without explicit human approval. The Phase 0 branch awaits the owner's review and merge approval.
+`main` now contains T001–T020. T021 is **not** merged; it awaits the owner's review and explicit merge approval. No merge into `main` occurs without it.
 
 ---
 
@@ -2636,6 +2733,10 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 | A void after a partial return is quarantined | Expected | No residual-reversal policy is agreed; the event is visible in `v_operational_exceptions` |
 | Parked dependencies resolve only when the sale posts | Expected | A sale that fails permanently leaves its dependants visible in the view; T026-owned operator tooling does not exist yet |
 | One projection generation, created on demand | Expected | Rebuild, shadow generations and snapshots are T027/T028 |
+| No admin close endpoint and no Compose service for the closer | Expected | `day-close` is a process role (`node dist/main.js day-close`); `STACK.md` §6.12's internal endpoint and the Compose service arrive with T032 |
+| A business day exists only once something needs it | Expected | `business_days` rows are created by the first posting or an explicit close, so the scheduler cannot close a day with no activity at all |
+| A close does not drain unprocessed batches | Design choice | It counts them in the close snapshot (`undrainedBatches`) and they post as adjustments after the close; draining would put the whole batch processor inside the close transaction |
+| `store_day_totals` is not reconciled against postings at close | Expected | The close record is computed from `financial_postings`, and the equality of projection and postings is proven for scenarios in tests; the general rebuild check is T027 |
 
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No currency-exponent map yet | Intentional | Every amount stays in minor units, so no major-unit conversion exists that could use the wrong exponent; a display layer must add the metadata map (`PROJECT.md` §7.1) before formatting |

@@ -17,9 +17,12 @@ if (role === 'api') {
   ]);
 
   startWorker(new SalesBatchProcessor());
+} else if (role === 'day-close') {
+  const { startDayClose } = await import('./bootstrap/day-close.js');
+  startDayClose();
 } else {
   process.stderr.write(
-    `Unsupported process role: ${role ?? '(none)'}. Supported roles: "api", "worker".\n`,
+    `Unsupported process role: ${role ?? '(none)'}. Supported roles: "api", "worker", "day-close".\n`,
   );
   process.exitCode = 1;
 }

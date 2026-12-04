@@ -9,7 +9,7 @@ src/
 ├── shared/        cross-cutting primitives with no business module ownership
 ├── modules/       business modules; each owns its own domain/application/infrastructure/api layers
 ├── api/           HTTP adapter: Fastify instance, health and ingestion routes, terminal authentication, error mapping
-├── workers/       background process engines (batch claiming/processing; day close and rebuild later)
+├── workers/       background process engines (batch claiming/processing; rebuild later)
 └── main.ts        process entry point: selects a role and delegates to bootstrap
 ```
 
@@ -58,9 +58,11 @@ Modules are created with their first real implementation, not in advance. Planne
 `voids`, `business-days`, `accounting`, `gift-cards`, `loyalty`, `projections`, `reconciliation`,
 `simulator`.
 
-`workers/batch/` owns the batch lifecycle: `SKIP LOCKED` claiming, the processing transaction, event-state and batch-status writes, failure recording and the poll loop. The business effect is an injected `BatchProcessor`; `modules/sales/infrastructure/sale-batch-processor.ts` supplies the sale effect and the `worker` role selects it. Returns and voids arrive with T020.
+`workers/batch/` owns the batch lifecycle: `SKIP LOCKED` claiming, the processing transaction, event-state and batch-status writes, failure recording and the poll loop. The business effect is an injected `BatchProcessor`; `modules/sales/infrastructure/sales-batch-processor.ts` supplies the sale, return and void effects and the `worker` role selects it.
 
 `modules/sales/` owns sale aggregates, financial postings, the store-day totals projection, and return/void corrections. `sales-ledger.ts` is the only place that allocates a posting sequence or moves a projection bucket. Returns and voids are compensating postings; one that arrives before its sale is parked in `event_dependencies` and settled by the sale's transaction in occurrence order, so `v_operational_exceptions` shows unresolved and quarantined work. Postings are append-only and a database trigger enforces it.
+
+`modules/business-days/` owns the 02:00 business-day lifecycle and the posting-day decision. `business-day-ledger.ts` takes the per-store ledger lock (`projection_partition_offsets`), creates a `business_days` row lazily, and either books to the original day or walks forward to the first open day as a `LATE_ADJUSTMENT` in `ADJUSTMENTS`. `PostgresBusinessDayCloser` performs the whole close in one transaction (`OPEN -> CLOSING -> CLOSED`), snapshots the totals from `financial_postings`, and writes the append-only close record; repeating a close is a read. `BusinessDayCloseWorker` is the `day-close` role's poll loop. The store's zone and cutoff are read once through `modules/stores/infrastructure/store-clock.ts`.
 
 `harness/verification/totals-oracle.ts` recomputes expected totals independently of the projection code and is the start of the assessment harness.
 
