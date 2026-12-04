@@ -11,7 +11,8 @@
   - **Privacy verified:** first check returned `"private": false`, `"visibility": "public"`; after the owner changed visibility, the unauthenticated GitHub API returns `404` (expected for a private repository). Branch pushed to `origin/chore/project-setup`; not merged into `main`.
 - [x] **T002 — Pin the Node.js runtime and package manager.** Add `.nvmrc` with Node 24 and initialize npm. **Done when:** `node --version` is Node 24.x and `package-lock.json` is committed.
   - **Evidence (2026-12-04, branch `chore/project-setup`):** `.nvmrc` contains `24`; `node --version` -> `v24.19.0` (Node 24.x); `package.json` declares `"engines": { "node": ">=24.0.0 <25.0.0" }` and `"packageManager": "npm@12.0.2"`; `npm install --package-lock-only --no-audit --no-fund` generated `package-lock.json` (lockfileVersion 3, zero dependencies, `up to date in 15s`); `npm ci --no-audit --no-fund` exited 0 (`up to date in 574ms`), proving the committed lockfile is installable; no `node_modules` is committed.
-- [ ] **T003 — Configure strict TypeScript.** Add `tsconfig.json` with strict type checking, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` where compatible, and explicit build output. **Done when:** a clean sample source file compiles and no strict options are disabled.
+- [x] **T003 — Configure strict TypeScript.** Add `tsconfig.json` with strict type checking, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` where compatible, and explicit build output. **Done when:** a clean sample source file compiles and no strict options are disabled.
+  - **Evidence (2026-12-04, branch `chore/strict-typescript`):** `tsconfig.json` enables `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, with `rootDir: src` -> `outDir: dist`, declarations and source maps; no strict flag is disabled. TypeScript 5.9.3 and `@types/node` 24.19.4 pinned exactly. `npm run typecheck` exits 0 on `src/shared/service-info.ts`; a temporary probe inside `src/` failed with `TS2322` (`number | undefined` from `noUncheckedIndexedAccess`) and `TS2375` (`exactOptionalPropertyTypes`), exit 2, then typecheck returned to 0 after removal; `npm run build` exited 0 and emitted `dist/shared/service-info.{js,d.ts,d.ts.map,js.map}`; the emitted file loaded at runtime (`runtime loaded: aptos-p2-pos-ledger`), confirming ESM output. `dist/` and `node_modules/` stay ignored.
 - [ ] **T004 — Configure formatting and linting.** Add Prettier, ESLint, TypeScript ESLint, and scripts `format`, `format:check`, `lint`. **Done when:** all current source/config files pass formatting and lint checks.
 - [ ] **T005 — Configure unit testing.** Add Vitest and scripts `test`, `test:watch`, and `test:coverage`. **Done when:** one sample unit test passes and test discovery works in CI/headless mode.
 - [ ] **T006 — Create the agreed source directory skeleton.** Create only the directories in `STACK.md` that are needed initially; add short README/index files only where necessary. **Done when:** the directory layout matches the documented layer boundaries and no placeholder folders are added without a purpose.
@@ -192,4 +193,14 @@ Known failures or blockers: none for Phase 0. Assessment deadline still unconfir
 Next task ID: T003 — Configure strict TypeScript.
 Files changed: .nvmrc (new), package.json (new), package-lock.json (new, generated), TODO.md, IMPLEMENTATION_LOG.md.
 Human review needed: review the Phase 0 branch `chore/project-setup` and approve merging it into main; confirm whether the earlier public window of the repository needs to be raised with Aptos.
+```
+
+```text
+Date/time: 2026-12-04 (T003 session)
+Tasks completed: T003 — strict TypeScript configuration, ESM module output, first source module.
+Tests/commands run: npm run typecheck (exit 0); strictness probes in src/ (TS2322 + TS2375, exit 2); probe removed, typecheck (exit 0); npm run build (exit 0); node import of dist output (loaded); npx tsc --showConfig; git status --short.
+Known failures or blockers: none. `main` still lacks T001/T002, so T003 is stacked on `chore/strict-typescript` branched from `chore/project-setup`.
+Next task ID: T004 — Configure formatting and linting.
+Files changed: tsconfig.json (new), src/shared/service-info.ts (new), package.json (type + scripts + devDependencies), package-lock.json, TODO.md, IMPLEMENTATION_LOG.md.
+Human review needed: approve merging the Phase 0 stack (T001/T002 then T003) into main; confirm the ESM + mandatory `.js` import-extension convention for all later modules.
 ```

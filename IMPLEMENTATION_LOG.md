@@ -25,7 +25,7 @@
 
 **Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-**Phase 0 tooling tasks T001 (repository privacy and ignore policy) and T002 (Node 24 / npm pin) are complete and verified.** `package.json` and `package-lock.json` exist but declare no dependencies and no scripts; they record the package identity, the supported Node range, and the package-manager pin only.
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy), T002 (Node 24 / npm pin) and T003 (strict TypeScript) are complete and verified.** The repository now has a compiling TypeScript project: `npm run typecheck` and `npm run build` both succeed on `src/shared/service-info.ts`, and the emitted `dist/` output loads as ESM under Node 24. There is still no product code, no HTTP server, no database, no worker, and no test framework.
 
 ---
 
@@ -36,13 +36,13 @@
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002 |
-| Current task ID | None in progress. Next task is **T003** — Configure strict TypeScript |
-| Remaining major tasks | T003–T104 (Phases 0–12 of `TODO.md`) |
-| Application run status | Not runnable. No runtime code exists. |
+| Completed TODO task IDs | T001, T002, T003 |
+| Current task ID | None in progress. Next task is **T004** — Configure formatting and linting |
+| Remaining major tasks | T004–T104 (Phases 0–12 of `TODO.md`) |
+| Application run status | Not runnable as a service. The TypeScript project compiles (`npm run typecheck`, `npm run build`); no HTTP server, worker, or simulator exists. |
 | Test status | No test framework installed, zero tests defined, zero tests executed. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
-| Version control | `main` at `f549777 Initial setup`; Phase 0 work is on branch `chore/project-setup`, pushed to `origin/chore/project-setup`. Not merged into `main`. |
+| Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
 | Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -51,6 +51,7 @@
 2. **This implementation log** — the living technical record required by the project instructions.
 3. **Node/npm runtime pin** (`.nvmrc`, `package.json`, `package-lock.json`) — records the supported Node 24 range, pins npm `12.0.2`, and commits a dependency graph that `npm ci` installs reproducibly. No dependencies or scripts are declared yet.
 4. **Private repository visibility** — confirmed by the owner; unauthenticated GitHub API access to the repository now returns `404`, the expected response for a private repository.
+5. **Strict TypeScript compilation contract** (`tsconfig.json`, `src/shared/service-info.ts`, `package.json` scripts) — strict flags enabled with no escape hatches, explicit `src`/`dist` layout, and an emitted ESM artifact verified to load under Node 24. No strict option is disabled.
 
 No product feature exists yet.
 
@@ -68,7 +69,7 @@ Everything the product requires: POS terminal simulator with durable SQLite outb
 
 ### A.5 Current execution reality
 
-There is no build, no dev server, no worker, no database, and no test command. Section J lists exactly what can be executed today, which is limited to Git, environment inspection, and npm lockfile operations.
+There is a working `typecheck` and `build`, but no dev server, no worker, no database, and no test command. Section J lists exactly what can be executed today.
 
 ---
 
@@ -88,11 +89,16 @@ Aptos/P2
 ├── PROJECT.md                Project document
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
-├── package.json              npm manifest: identity, engines, packageManager — IMPLEMENTED
-└── package-lock.json         Lockfile v3, zero dependencies — IMPLEMENTED (generated)
+├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
+├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
+├── tsconfig.json             Strict compiler contract — IMPLEMENTED
+├── src/
+│   └── shared/
+│       └── service-info.ts   Service name constant (log/health label) — IMPLEMENTED
+└── dist/                     Build output (ignored, not committed)
 ```
 
-The non-document files are tooling only: they configure what may be committed and pin the Node/npm toolchain. There are no modules, layers, processes, or data flows in code yet, so any architecture diagram showing running components would be false and this section stops here.
+The code-bearing part is a single module plus its build configuration: `src/shared/service-info.ts` compiles to `dist/shared/service-info.js` (ESM) with declarations and source maps. There are no modules with behaviour, no processes, and no data flows yet, so any architecture diagram showing running components would be false and this section stops here.
 
 ### B.2 Planned architecture (NOT implemented — reference only)
 
@@ -348,6 +354,105 @@ Recorded with commands and output in Section G.4: `node --version` returned `v24
 - **No `"type": "module"` yet:** the module system is decided together with `tsconfig.json` in T003, including the emitted module format; adding it now would pre-empt that decision.
 - **`--package-lock-only`:** produces the committed lockfile without creating `node_modules`, keeping the working tree clean and the commit free of installed trees.
 
+### C.3 T003 — Strict TypeScript configuration
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+Add the TypeScript compiler contract: strict type checking, an explicit source root and build output, and a first real source module that proves the configuration compiles.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 requires TypeScript in strict mode targeting a modern ECMAScript version supported by Node 24. `CONVENTIONS.md` §2 forbids weakening `strict`, `noImplicitAny`, `strictNullChecks`, or `noUncheckedIndexedAccess`, and forbids `any` in favour of `unknown` plus validation.
+
+#### 3. Engineering problem being solved
+
+A default `tsc` run is permissive: without `strictNullChecks` the compiler cannot distinguish a missing value from a present one, and without `noUncheckedIndexedAccess` array/record lookups silently claim to return a value. Both matter here — money and point amounts are `bigint`, optional references are normal in event payloads, and a mis-typed lookup would be a correctness bug, not a style issue. The output layout must also be fixed now so Docker images and imports are predictable.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `tsconfig.json` | New. Strict compiler options, `rootDir: src`, `outDir: dist`, declarations and source maps. |
+| `src/shared/service-info.ts` | New. First source module: the service name constant used by logs and health responses. |
+| `package.json` | `"type": "module"`, `build` and `typecheck` scripts, exact `devDependencies`. |
+| `package-lock.json` | Regenerated with the pinned toolchain (TypeScript 5.9.3, `@types/node` 24.19.4). |
+
+#### 5. Responsibility of each file
+
+- `tsconfig.json` is the single compilation contract; no script may override its strictness flags.
+- `src/shared/service-info.ts` is the first module of the `shared` layer from `STACK.md` §3. It holds the constant service label so later log/health code (T008, T032) does not hardcode strings.
+- `package.json` scripts are thin wrappers: `typecheck` = `tsc -p tsconfig.json --noEmit`, `build` = `tsc -p tsconfig.json`.
+
+#### 6. Complete execution flow
+
+1. `npm run typecheck` type-checks every file matched by `include` (`src/**/*.ts`) without writing output.
+2. `npm run build` compiles to `dist/`, mirroring the `src` tree, and emits `.js`, `.d.ts`, `.d.ts.map`, and `.js.map` per module. `noEmitOnError` means a failing build writes nothing.
+3. Because `package.json` declares `"type": "module"` and the config uses `module: NodeNext`, emitted files are ESM and the runtime loads them with `import()`.
+
+#### 7. Business rules and validation logic
+
+Enabled options and why each is needed:
+
+| Option | Purpose |
+|---|---|
+| `strict` | Enables `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`, `noImplicitAny`, `noImplicitThis`, `useUnknownInCatchVariables` |
+| `noUncheckedIndexedAccess` | Array/record reads yield `T \| undefined`, so lookups must be narrowed |
+| `exactOptionalPropertyTypes` | `{ x: undefined }` is not the same as an absent `x`, which matters for event envelopes and patch-like inputs |
+| `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch` | Remove silent behavioural mistakes in class hierarchies, branches, and switch statements |
+| `verbatimModuleSyntax` | Type-only imports must be written `import type`, so runtime imports are intentional |
+| `isolatedModules` | Every file is independently transpilable (Vitest and future tooling rely on this) |
+| `forceConsistentCasingInFileNames` | Prevents case-only-rename breakage across Windows/macOS/Linux |
+| `declaration`, `declarationMap`, `sourceMap` | Publish types and map stack traces back to source for audit/debug |
+
+#### 8. Database operations
+
+None.
+
+#### 9. Transaction boundaries
+
+None. Build output is not transactional; `noEmitOnError` prevents partial emission from a failed compile.
+
+#### 10. Concurrency handling
+
+Not applicable.
+
+#### 11. Error handling and failure recovery
+
+A type error fails `typecheck` and `build` with `file(line,col): error TSxxxx` and a non-zero exit, so CI and Docker builds stop (T101). Because stale `dist/` output can survive a failed compile, `noEmitOnError` plus the ignored `dist/` directory keep the committed tree honest.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Relative imports under `NodeNext` ESM | Must name the emitted `.js` extension (`./money.js`), not `.ts` or a bare path; this is a hard requirement of the chosen module mode and is now a project convention |
+| `exactOptionalPropertyTypes` and generated/validated types | Zod-inferred types in T023 may need explicit `| undefined` on optional fields; the option is kept because the stricter model surfaces real envelope bugs |
+| Index access on JSON payloads | `noUncheckedIndexedAccess` forces narrowing before use; raw payload access belongs behind validated schemas anyway |
+| `dist/` committed by accident | Prevented by the `dist/` rule in `.gitignore`, confirmed by `git status` |
+| Node 24 vs older `@types/node` | `@types/node` pinned to the 24.x line to match the runtime |
+
+#### 13. APIs or interfaces involved
+
+None. `SERVICE_NAME` is a plain exported constant.
+
+#### 14. Tests written and what they verify
+
+No test framework exists until T005, so verification used a deliberate negative probe: a temporary file in `src/` that must fail compilation, then removed. Section G.5 records the exact commands and output. This proves the options are active rather than merely present in JSON.
+
+#### 15. Actual results
+
+`npm run typecheck` exited 0 on the sample module. The probe failed with `TS2322` (`Type 'number | undefined' is not assignable to type 'number'`) and `TS2375` (`Type '{ label: undefined; }' is not assignable to type 'Options' with 'exactOptionalPropertyTypes: true'`), exit 2. After removing the probe, typecheck returned to exit 0. `npm run build` exited 0 and produced four files. `node -e "import('./dist/shared/service-info.js')..."` printed `runtime loaded: aptos-p2-pos-ledger`, proving the artifact is valid ESM.
+
+#### 16. Architectural decisions and reasons
+
+- **ESM (`"type": "module"` + `module: NodeNext`) rather than CommonJS.** The stack targets modern Node and every dependency in `STACK.md` (Fastify 5, `pg`, Zod, `better-sqlite3`) is loadable from ESM. The cost is mandatory `.js` suffixes on relative imports; the benefit is no legacy interop layer and a runtime that matches Node 24 semantics. This is a compilation-contract choice, not a change to any locked ADR.
+- **`target`/`lib` = ES2023.** Node 24 supports it fully; ES2024 library additions are not needed yet, and keeping the lib conservative avoids depending on runtime features the assessment does not require.
+- **`noUnusedLocals`/`noUnusedParameters` deliberately not enabled.** Later code will implement interfaces and framework callbacks with intentionally unused parameters; unused-variable policy belongs to ESLint in T004, where per-scope exceptions are expressible.
+- **`skipLibCheck: true`.** Checks our code, not third-party declaration files; this is standard and avoids failing on dependency typings.
+- **No path aliases.** `NodeNext` resolves relative paths natively; aliases would require runtime resolution beyond `tsc` and complicate Docker builds for little gain at this size.
+- **Declarations and source maps enabled.** Financial and event code must be traceable, and a reviewer should be able to follow a stack trace to the original line.
+
 ---
 
 ## D. Database implementation
@@ -481,6 +586,19 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 | 6 | Manifest fields | inspection of `package.json` | name, private, engines, packageManager | all present; no dependencies, no scripts | PASS |
 | 7 | Working tree | `git status --short` | only intended new files | `.nvmrc`, `package.json`, `package-lock.json` untracked, nothing else | PASS |
 
+### G.5 T003 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Baseline typecheck | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 2 | `noUncheckedIndexedAccess` is active | temporary probe in `src/`, `npm run typecheck` | `TS2322` for `number \| undefined` | `TS2322: Type 'number \| undefined' is not assignable to type 'number'`, exit 2 | PASS |
+| 3 | `exactOptionalPropertyTypes` is active | temporary probe in `src/`, `npx tsc -p tsconfig.json --noEmit` | `TS2375`/`TS2379` | `TS2375: ... with 'exactOptionalPropertyTypes: true'`, exit 2 | PASS |
+| 4 | Probe removed, tree still compiles | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 5 | Explicit build output | `npm run build` | `dist/` with js, d.ts, maps | `dist/shared/service-info.{js,d.ts,d.ts.map,js.map}`, exit 0 | PASS |
+| 6 | Emitted artifact is valid ESM | `node -e "import('./dist/shared/service-info.js')..."` | loads and prints the constant | `runtime loaded: aptos-p2-pos-ledger` | PASS |
+| 7 | Effective options are the intended ones | `npx tsc -p tsconfig.json --showConfig` | strict flags true, `rootDir ./src`, `outDir ./dist` | all present as configured; no strict option false | PASS |
+| 8 | Generated output stays out of Git | `git status --short` | `dist/`, `node_modules/` absent | only `package.json`, `package-lock.json`, `tsconfig.json`, `src/` listed | PASS |
+
 No test was skipped silently, and no check is reported as passing that did not run.
 
 ---
@@ -493,9 +611,11 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T001 ignore policy and implementation log | `chore/project-setup` | `c39f42b Add ignore rules and implementation log` | `.gitignore`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
 | T001 status and blocker record | `chore/project-setup` | `aab9313 Record T001 status and privacy blocker` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T002 Node/npm pin | `chore/project-setup` | `Pin Node 24 and initialise npm` (see `git log --oneline -4`) | `.nvmrc`, `package.json`, `package-lock.json` | **No** — awaiting human review |
-| T001/T002 verification records | `chore/project-setup` | the checkpoint containing this table (subject: `Record T001 and T002 verification`) | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T001/T002 verification records | `chore/project-setup` | `9e1e20d Record T001 and T002 verification` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T003 strict TypeScript | `chore/strict-typescript` | `Configure strict TypeScript` (see `git log --oneline -3` on the branch) | `tsconfig.json`, `src/shared/service-info.ts`, `package.json`, `package-lock.json` | **No** — awaiting human review and the T001/T002 merge |
+| T003 verification records | `chore/strict-typescript` | the checkpoint containing this table (subject: `Record T003 verification`) | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
-Push status: branch `chore/project-setup` is pushed to `origin/chore/project-setup` after the owner made the repository private (verified with `git status -sb` and `git ls-remote`). No force-push was used.
+Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
 `main` has advanced only by the initial documentation commit. No merge into `main` has occurred, and none will occur without explicit human approval. The Phase 0 branch awaits the owner's review and merge approval.
 
@@ -520,7 +640,8 @@ Push status: branch `chore/project-setup` is pushed to `origin/chore/project-set
 | Item | Kind | Note |
 |---|---|---|
 | No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
-| No dependencies or scripts yet | Intentional | First dependencies arrive with T003 (TypeScript) and T004/T005 (ESLint, Vitest); the manifest stays minimal so each addition is visible in review |
+| Linting and test tooling absent | Gap | Arrives with T004 (ESLint/Prettier) and T005 (Vitest); only TypeScript and `@types/node` are installed so far |
+| `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
 | No test runner, so T001 verification is shell-based | Debt | Acceptable for tooling tasks; T005 introduces automated checks |
 | `reports/` ignored wholesale | Design choice | T102 must place its committed acceptance report in a tracked path (`docs/`) |
 | No CI pipeline | Gap | Manual checks only; not yet in `TODO.md` |
@@ -562,6 +683,12 @@ npm install --package-lock-only --no-audit --no-fund
 
 # install exactly what the committed lockfile specifies (used by Docker/CI)
 npm ci --no-audit --no-fund
+
+# strict type check without writing output
+npm run typecheck
+
+# compile to dist/ (ESM, declarations, source maps)
+npm run build
 ```
 
 ### J.3 Not yet available
@@ -594,3 +721,4 @@ These terms are used in the project documents and above; they are defined here o
 |---|---|
 | 2026-12-04 | Created. Recorded T001 ignore policy, verification results, the public-repository blocker, and the planned (not implemented) architecture for reference. |
 | 2026-12-04 | T001 privacy blocker resolved by the owner (repository private, `404` on unauthenticated API) and T001 accepted. Added the T002 record (Node 24 / npm pin, manifest, lockfile), its verification table, updated status, debt and execution instructions. |
+| 2026-12-04 | T003 completed: added the strict compiler contract, ESM decision, first source module, and the T003 record with probe-based evidence that `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are enforced. |
