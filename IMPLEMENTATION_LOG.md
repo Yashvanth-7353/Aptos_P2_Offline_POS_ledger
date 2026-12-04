@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Implementation has not started.** The repository currently contains only the five project-context documents, a `.gitignore` policy, and this log. There is no application code, no `package.json`, no TypeScript configuration, no database, no migrations, no API server, no worker, no simulator, and no tests. Nothing in this application can be started or executed yet.
+**Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
 
-The only work completed so far is **T001 (repository privacy and ignore policy)**, which is **PARTIAL / BLOCKED**: the ignore policy is implemented and verified, but the GitHub repository is currently **public**, so T001's "repository is private" acceptance criterion fails and the checkpoint has deliberately **not** been pushed.
+**Phase 0 tooling tasks T001 (repository privacy and ignore policy) and T002 (Node 24 / npm pin) are complete and verified.** `package.json` and `package-lock.json` exist but declare no dependencies and no scripts; they record the package identity, the supported Node range, and the package-manager pin only.
 
 ---
 
@@ -36,19 +36,21 @@ The only work completed so far is **T001 (repository privacy and ignore policy)*
 | Item | State |
 |---|---|
 | Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | None. T001 is partially complete and blocked on repository visibility. |
-| Current task ID | **T001** — Create the project repository and protect assessment privacy |
-| Remaining major tasks | T002–T104 (Phases 0–12 of `TODO.md`) |
+| Completed TODO task IDs | T001, T002 |
+| Current task ID | None in progress. Next task is **T003** — Configure strict TypeScript |
+| Remaining major tasks | T003–T104 (Phases 0–12 of `TODO.md`) |
 | Application run status | Not runnable. No runtime code exists. |
 | Test status | No test framework installed, zero tests defined, zero tests executed. |
 | Database status | None. No PostgreSQL instance configured for the project, no migration files. |
-| Version control | `main` at `f549777 Initial setup`; T001 work is on branch `chore/project-setup` at `c39f42b`, plus the status/documentation checkpoint. Nothing pushed. |
-| Known blockers | **Repository is public on GitHub** (confirmed: `"private": false`, `"visibility": "public"`). T001 also requires no publication of the problem statement, which is currently committed to a public repository. |
+| Version control | `main` at `f549777 Initial setup`; Phase 0 work is on branch `chore/project-setup`, pushed to `origin/chore/project-setup`. Not merged into `main`. |
+| Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
 
 1. **Repository ignore policy** (`.gitignore`) — prevents secrets, local SQLite databases, dependency folders, build output, coverage, logs, Docker volumes, and generated artifacts from being committed. Verified path-by-path (see Section G).
 2. **This implementation log** — the living technical record required by the project instructions.
+3. **Node/npm runtime pin** (`.nvmrc`, `package.json`, `package-lock.json`) — records the supported Node 24 range, pins npm `12.0.2`, and commits a dependency graph that `npm ci` installs reproducibly. No dependencies or scripts are declared yet.
+4. **Private repository visibility** — confirmed by the owner; unauthenticated GitHub API access to the repository now returns `404`, the expected response for a private repository.
 
 No product feature exists yet.
 
@@ -56,7 +58,9 @@ No product feature exists yet.
 
 | Feature | What exists | What is missing |
 |---|---|---|
-| T001 repository and privacy | Ignore policy, branch, verified working tree, this log | Private repository visibility; push of the checkpoint |
+| None | — | — |
+
+Every Phase 0 task that has been started (T001, T002) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
@@ -64,7 +68,7 @@ Everything the product requires: POS terminal simulator with durable SQLite outb
 
 ### A.5 Current execution reality
 
-There is no build, no dev server, no worker, no database, and no test command. Section J lists exactly what can be executed today, which is limited to Git and environment inspection.
+There is no build, no dev server, no worker, no database, and no test command. Section J lists exactly what can be executed today, which is limited to Git, environment inspection, and npm lockfile operations.
 
 ---
 
@@ -77,15 +81,18 @@ Aptos/P2
 ├── .git/                     (repository metadata)
 ├── .freebuff/                Desktop tooling marker (ignored, not committed)
 ├── .gitignore                Ignore policy — IMPLEMENTED
+├── .nvmrc                    Node 24 pin — IMPLEMENTED
 ├── CONVENTIONS.md            Project document
 ├── DECISIONS.md              Project document
 ├── IMPLEMENTATION_LOG.md     This file — IMPLEMENTED (living document)
 ├── PROJECT.md                Project document
 ├── STACK.md                  Project document
-└── TODO.md                   Project document
+├── TODO.md                   Project document
+├── package.json              npm manifest: identity, engines, packageManager — IMPLEMENTED
+└── package-lock.json         Lockfile v3, zero dependencies — IMPLEMENTED (generated)
 ```
 
-There are no modules, no layers, no processes, and no data flows in code yet. Any architecture diagram that showed running components would be false, so the implemented architecture section stops here.
+The non-document files are tooling only: they configure what may be committed and pin the Node/npm toolchain. There are no modules, layers, processes, or data flows in code yet, so any architecture diagram showing running components would be false and this section stops here.
 
 ### B.2 Planned architecture (NOT implemented — reference only)
 
@@ -152,7 +159,7 @@ These planned items are **not verified** in any way, because none of the code ex
 
 ### C.1 T001 — Repository privacy boundary and ignore policy
 
-**Status:** PARTIAL / BLOCKED. Ignore policy implemented and verified; repository visibility criterion unmet.
+**Status:** IMPLEMENTED and verified. Ignore policy in place; repository is private; checkpoint pushed to `origin/chore/project-setup`.
 
 #### 1. Feature name and purpose
 
@@ -243,14 +250,103 @@ No automated test framework exists yet (that is T005), so T001 was verified with
 - 15 of 15 representative paths resolved to the intended rule; `.env.example` correctly **not ignored**.
 - `git status --short` showed exactly one untracked file (`.gitignore`) before the commit — no generated files, no secrets.
 - Tracked file set was the five project documents only.
-- Repository visibility check returned `"private": false`, `"visibility": "public"` — **the privacy criterion failed**.
+- Repository visibility check initially returned `"private": false`, `"visibility": "public"` — **the privacy criterion failed** at that moment. After the owner changed visibility, the unauthenticated API check returns `404`, the expected response for a private repository.
 
 #### 16. Architectural decisions and reasons
 
 - **Plain `.gitignore` instead of a tool-generated one:** explicit, reviewable groups with reasons, so a reviewer can see *why* each pattern exists.
 - **Ignore by directory, not by broad glob, for project data:** avoids accidentally hiding future source files.
 - **Use `git check-ignore -v --no-index` as the verification mechanism:** it proves the rule and the responsible line rather than relying on "it looks ignored".
-- **Do not push while the repository is public:** `CONVENTIONS.md` §1 rule 6 and §4.1 explicitly forbid pushing the solution to a public repository. The checkpoint exists locally on `chore/project-setup` and will be pushed once visibility is fixed. This is a deliberate deviation from the instruction to push each checkpoint, taken to avoid worsening a privacy violation, and is recorded in Section I.
+- **Do not push while the repository is public:** `CONVENTIONS.md` §1 rule 6 and §4.1 forbid pushing the solution to a public repository. The checkpoint was therefore held locally until the owner changed visibility; it was pushed afterwards. The public window that existed before that change is recorded in Section I.1 as an owner-assessed risk.
+
+### C.2 T002 — Node.js runtime and npm package-manager pin
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+Pin the supported Node.js runtime and npm package manager, and create the npm manifest plus committed lockfile that every later task builds on.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 requires Node.js 24 LTS, an `.nvmrc` containing `24`, npm with a committed `package-lock.json`, and `npm ci` in CI and Docker builds. ADR-002's consequences require pinning Node 24 and resolving exact package versions once.
+
+#### 3. Engineering problem being solved
+
+Without a pinned runtime and lockfile, a reviewer or container could build on a different Node line (Node 26 was explicitly rejected in ADR-002) or resolve a different dependency graph, so behaviour and test results would not be reproducible. The lockfile is also the exact input Docker images install from with `npm ci`.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `.nvmrc` | New. Contains `24`. |
+| `package.json` | New. Package identity, `private: true`, `license: UNLICENSED`, `engines.node`, `packageManager`. |
+| `package-lock.json` | New, generated by npm. `lockfileVersion: 3`, root package only, no dependencies. |
+
+No source file, dependency, or script was added; those belong to T003–T005.
+
+#### 5. Responsibility of each file
+
+- `.nvmrc` is the single version-manager input (`nvm use`, `fnm use`), so a human checkout selects Node 24 without reading documentation.
+- `package.json` declares the package identity (`aptos-p2-pos-ledger`), `private: true` so an accidental `npm publish` cannot push assessment code to a registry, `license: UNLICENSED`, the supported runtime `>=24.0.0 <25.0.0`, and the package-manager pin `npm@12.0.2`.
+- `package-lock.json` records the resolved dependency graph that `npm ci` installs. Today it describes only the root package, so it is small and reviewable; it grows when T003+ add dependencies.
+
+#### 6. Complete execution flow
+
+1. `npm install --package-lock-only --no-audit --no-fund` reads `package.json`, resolves the graph (currently empty), and writes `package-lock.json` **without** creating `node_modules`.
+2. `npm ci` later reads only the lockfile and installs exactly that graph; it fails if `package.json` and the lockfile disagree, which is how drift is caught.
+3. Future Docker/CI builds use `npm ci` per `STACK.md` §1.3.
+
+#### 7. Business rules and validation logic
+
+- The supported runtime is expressed twice on purpose: `.nvmrc` for humans/tooling, `engines.node` for npm. They must stay consistent.
+- The lockfile must be committed and never hand-edited.
+- No dependency may be added without an explicit job (`STACK.md` §1.4).
+
+#### 8. Database operations
+
+None.
+
+#### 9. Transaction boundaries
+
+None. The only atomic unit here is the Git commit.
+
+#### 10. Concurrency handling
+
+Not applicable; no concurrent execution exists.
+
+#### 11. Error handling and failure recovery
+
+If the lockfile is absent or out of sync, `npm ci` fails with a clear error instead of resolving a new graph. If the runtime is outside `engines`, npm warns by default; `engine-strict` is deliberately not enabled at this stage because it would be configured together with the environment validation in T007.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| `npm init -y` default manifest | Avoided: defaults such as `main: index.js`, a placeholder failing `test` script, and an `ISC` license would all need immediate deletion and would misdescribe an unbuilt project |
+| `node_modules` created by `npm ci` | Directory is empty and matched by the committed `node_modules/` ignore rule; it is never committed |
+| Trailing newline in `.nvmrc` | Harmless; version managers trim it |
+| npm prints machine-level config warnings | Warnings name `python`/`msvs_version` from the user's global npmrc; they are unrelated to this project and do not affect the lockfile |
+| Node 26 accidentally used | `engines.node` documents the supported range; Docker images will pin Node 24 (T101/ADR-002) |
+
+#### 13. APIs or interfaces involved
+
+None. The manifest is a build-time contract, not a runtime interface.
+
+#### 14. Tests written and what they verify
+
+No test framework exists (T005), so verification is shell-based and recorded in Section G.4. Nothing is claimed as an automated test.
+
+#### 15. Actual results
+
+Recorded with commands and output in Section G.4: `node --version` returned `v24.19.0`; `npm --version` returned `12.0.2`; `.nvmrc` contains `24`; the lockfile was generated as `lockfileVersion: 3` with no dependencies; `npm ci` exited 0.
+
+#### 16. Architectural decisions and reasons
+
+- **Deliberate manifest instead of `npm init -y`:** the generated defaults would misdescribe the project and immediately need removal; a 12-line reviewed file is clearer.
+- **`engines` + `packageManager` instead of Volta or `.tool-versions`:** both fields are npm-native, need no extra tool, and are visible to a reviewer reading only `package.json`.
+- **No `"type": "module"` yet:** the module system is decided together with `tsconfig.json` in T003, including the emitted module format; adding it now would pre-empt that decision.
+- **`--package-lock-only`:** produces the committed lockfile without creating `node_modules`, keeping the working tree clean and the commit free of installed trees.
 
 ---
 
@@ -371,7 +467,19 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 
 | Failure | Cause | Resolution |
 |---|---|---|
-| Check 1 (repository private) | The GitHub repository `Yashvanth-7353/Aptos_P2_Offline_POS_ledger` is public | **Unresolved — requires human action.** The repository must be made private before T001 can be marked complete and before the checkpoint is pushed. No agent-available credential can change repository visibility |
+| Check 1 (repository private) | The GitHub repository `Yashvanth-7353/Aptos_P2_Offline_POS_ledger` was public | **Resolved by the owner on 2026-12-04.** Visibility was changed to private; the unauthenticated GitHub API now returns `404` (expected for a private repository), and the branch was pushed. |
+
+### G.4 T002 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Runtime version | `node --version` | Node 24.x | `v24.19.0` | PASS |
+| 2 | Package-manager version | `npm --version` | matches the recorded pin | `12.0.2` | PASS |
+| 3 | `.nvmrc` content | `cat .nvmrc` | `24` | `24` | PASS |
+| 4 | Lockfile generation | `npm install --package-lock-only --no-audit --no-fund` | lockfile written, no `node_modules` | `up to date in 15s`; `package-lock.json` with `lockfileVersion: 3`, no dependencies | PASS |
+| 5 | Lockfile installable | `npm ci --no-audit --no-fund` | exit 0 from the committed lockfile | exit 0, `up to date in 574ms` | PASS |
+| 6 | Manifest fields | inspection of `package.json` | name, private, engines, packageManager | all present; no dependencies, no scripts | PASS |
+| 7 | Working tree | `git status --short` | only intended new files | `.nvmrc`, `package.json`, `package-lock.json` untracked, nothing else | PASS |
 
 No test was skipped silently, and no check is reported as passing that did not run.
 
@@ -383,11 +491,13 @@ No test was skipped silently, and no check is reported as passing that did not r
 |---|---|---|---|---|
 | Initial project documents | `main` | `f549777 Initial setup` | `PROJECT.md`, `STACK.md`, `CONVENTIONS.md`, `DECISIONS.md`, `TODO.md` | Yes (initial commit) |
 | T001 ignore policy and implementation log | `chore/project-setup` | `c39f42b Add ignore rules and implementation log` | `.gitignore`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
-| T001 status and blocker record | `chore/project-setup` | the checkpoint containing this table (subject: `Record T001 status and privacy blocker`); see `git log --oneline -3` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting privacy fix and review |
+| T001 status and blocker record | `chore/project-setup` | `aab9313 Record T001 status and privacy blocker` | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T002 Node/npm pin | `chore/project-setup` | `Pin Node 24 and initialise npm` (see `git log --oneline -4`) | `.nvmrc`, `package.json`, `package-lock.json` | **No** — awaiting human review |
+| T001/T002 verification records | `chore/project-setup` | the checkpoint containing this table (subject: `Record T001 and T002 verification`) | `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
-Push status: **not pushed.** `CONVENTIONS.md` §4.1 and §1 rule 6 forbid pushing the solution to a public repository; the branch is kept local until the repository is private.
+Push status: branch `chore/project-setup` is pushed to `origin/chore/project-setup` after the owner made the repository private (verified with `git status -sb` and `git ls-remote`). No force-push was used.
 
-`main` has advanced only by the initial documentation commit. No merge into `main` has occurred, and none will occur without explicit human approval.
+`main` has advanced only by the initial documentation commit. No merge into `main` has occurred, and none will occur without explicit human approval. The Phase 0 branch awaits the owner's review and merge approval.
 
 ---
 
@@ -395,8 +505,9 @@ Push status: **not pushed.** `CONVENTIONS.md` §4.1 and §1 rule 6 forbid pushin
 
 ### I.1 Blocking issues
 
-1. **Repository is public.** This violates T001 and the assessment privacy rule, and it currently exposes the problem statement and project documents. Requires the owner to change visibility on GitHub. All further pushes are withheld until then.
-2. **Assessment deadline unconfirmed.** The candidate guidelines state a 2026-11-28 deadline while the working date is 2026-12-04 (`TODO.md` blocker, `PROJECT.md` §10). This is a human decision and does not block implementation, but it affects planning.
+1. **Assessment deadline unconfirmed.** The candidate guidelines state a 2026-11-28 deadline while the working date is 2026-12-04 (`TODO.md` blocker, `PROJECT.md` §10). This is a human decision; it does not block implementation but affects planning.
+
+**Resolved risk (owner-assessed):** the GitHub repository was public until 2026-12-04, so the project documents were readable without authentication during that window. The owner has since made it private. No secret or credential was ever committed (verified by scan). Whether that window needs to be raised with Aptos is the owner's decision, not an engineering fix.
 
 ### I.2 Intentional scope decisions (from locked ADRs, not defects)
 
@@ -409,7 +520,7 @@ Push status: **not pushed.** `CONVENTIONS.md` §4.1 and §1 rule 6 forbid pushin
 | Item | Kind | Note |
 |---|---|---|
 | No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
-| No `package.json`/lockfile | Gap | T002 |
+| No dependencies or scripts yet | Intentional | First dependencies arrive with T003 (TypeScript) and T004/T005 (ESLint, Vitest); the manifest stays minimal so each addition is visible in review |
 | No test runner, so T001 verification is shell-based | Debt | Acceptable for tooling tasks; T005 introduces automated checks |
 | `reports/` ignored wholesale | Design choice | T102 must place its committed acceptance report in a tracked path (`docs/`) |
 | No CI pipeline | Gap | Manual checks only; not yet in `TODO.md` |
@@ -430,7 +541,7 @@ Only verified commands are listed. Nothing else can be run because no applicatio
 | Docker | `29.7.2` | `docker --version` |
 | Git | repository initialised, remote = `origin` | `git remote -v` |
 
-`STACK.md` requires Node 24; the installed runtime already satisfies it. `package.json` and `.nvmrc` do not exist yet (T002).
+`STACK.md` requires Node 24. `.nvmrc` pins `24`; `package.json` declares `engines.node ">=24.0.0 <25.0.0"` and `packageManager "npm@12.0.2"`; the installed runtime `v24.19.0` satisfies them. npm emits warnings about machine-level npmrc keys (`python`, `msvs_version`) that belong to the developer's global npm config, not this project.
 
 ### J.2 Repository commands (verified)
 
@@ -445,6 +556,12 @@ git check-ignore -v --no-index .env.example
 
 # tracked file inventory
 git ls-files
+
+# regenerate the lockfile from package.json without installing packages
+npm install --package-lock-only --no-audit --no-fund
+
+# install exactly what the committed lockfile specifies (used by Docker/CI)
+npm ci --no-audit --no-fund
 ```
 
 ### J.3 Not yet available
@@ -476,3 +593,4 @@ These terms are used in the project documents and above; they are defined here o
 | Date | Change |
 |---|---|
 | 2026-12-04 | Created. Recorded T001 ignore policy, verification results, the public-repository blocker, and the planned (not implemented) architecture for reference. |
+| 2026-12-04 | T001 privacy blocker resolved by the owner (repository private, `404` on unauthenticated API) and T001 accepted. Added the T002 record (Node 24 / npm pin, manifest, lockfile), its verification table, updated status, debt and execution instructions. |

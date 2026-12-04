@@ -6,10 +6,11 @@
 
 ## Phase 0 — Repository and developer tooling
 
-- [!] **T001 — Create the project repository and protect assessment privacy.** Create the project directory and private Git repository. Add `.gitignore` for `.env`, local SQLite files, database volumes, logs, `dist`, coverage, and generated artifacts. Do not publish the problem statement or solution publicly. **Done when:** repository is private; `git status` shows no secrets or generated files; `.gitignore` is committed.
-  - **Evidence (2026-12-04, branch `chore/project-setup`, commit `c39f42b`):** `.gitignore` committed; `git check-ignore -v --no-index` matched all 15 representative paths (`.env`, `.env.local`, `dist/`, `coverage/`, `node_modules/`, `logs/`, `pos-simulator/data/*.sqlite`, `*.db`, `harness/output/`, `reports/`, `tmp/`, `.freebuff/project-id`, `*.tsbuildinfo`, `npm-debug.log`) while `.env.example` stays tracked; `git status` shows no secrets or generated files; tracked set is the five project documents plus `.gitignore` and `IMPLEMENTATION_LOG.md`.
-  - **BLOCKED on visibility:** GitHub reports `"private": false`, `"visibility": "public"` for `Yashvanth-7353/Aptos_P2_Offline_POS_ledger`, so the "repository is private" criterion fails and the branch was deliberately not pushed (`CONVENTIONS.md` §1 rule 6). **Action required from the human: set the repository to private**, then T001 can be marked `[x]` and the checkpoint pushed.
-- [ ] **T002 — Pin the Node.js runtime and package manager.** Add `.nvmrc` with Node 24 and initialize npm. **Done when:** `node --version` is Node 24.x and `package-lock.json` is committed.
+- [x] **T001 — Create the project repository and protect assessment privacy.** Create the project directory and private Git repository. Add `.gitignore` for `.env`, local SQLite files, database volumes, logs, `dist`, coverage, and generated artifacts. Do not publish the problem statement or solution publicly. **Done when:** repository is private; `git status` shows no secrets or generated files; `.gitignore` is committed.
+  - **Evidence (2026-12-04, branch `chore/project-setup`, commit `c39f42b`):** `.gitignore` committed; `git check-ignore -v --no-index` matched all 15 representative paths (`.env`, `.env.local`, `dist/`, `coverage/`, `node_modules/`, `logs/`, `pos-simulator/data/*.sqlite`, `*.db`, `harness/output/`, `reports/`, `tmp/`, `.freebuff/project-id`, `*.tsbuildinfo`, `npm-debug.log`) while `.env.example` stays tracked; `git status` shows no secrets or generated files; tracked set is the project documents plus `.gitignore` and `IMPLEMENTATION_LOG.md`.
+  - **Privacy verified:** first check returned `"private": false`, `"visibility": "public"`; after the owner changed visibility, the unauthenticated GitHub API returns `404` (expected for a private repository). Branch pushed to `origin/chore/project-setup`; not merged into `main`.
+- [x] **T002 — Pin the Node.js runtime and package manager.** Add `.nvmrc` with Node 24 and initialize npm. **Done when:** `node --version` is Node 24.x and `package-lock.json` is committed.
+  - **Evidence (2026-12-04, branch `chore/project-setup`):** `.nvmrc` contains `24`; `node --version` -> `v24.19.0` (Node 24.x); `package.json` declares `"engines": { "node": ">=24.0.0 <25.0.0" }` and `"packageManager": "npm@12.0.2"`; `npm install --package-lock-only --no-audit --no-fund` generated `package-lock.json` (lockfileVersion 3, zero dependencies, `up to date in 15s`); `npm ci --no-audit --no-fund` exited 0 (`up to date in 574ms`), proving the committed lockfile is installable; no `node_modules` is committed.
 - [ ] **T003 — Configure strict TypeScript.** Add `tsconfig.json` with strict type checking, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` where compatible, and explicit build output. **Done when:** a clean sample source file compiles and no strict options are disabled.
 - [ ] **T004 — Configure formatting and linting.** Add Prettier, ESLint, TypeScript ESLint, and scripts `format`, `format:check`, `lint`. **Done when:** all current source/config files pass formatting and lint checks.
 - [ ] **T005 — Configure unit testing.** Add Vitest and scripts `test`, `test:watch`, and `test:coverage`. **Done when:** one sample unit test passes and test discovery works in CI/headless mode.
@@ -181,4 +182,14 @@ Known failures or blockers: GitHub repository is public ("private": false), so T
 Next task ID: T001 (finish after making the repository private). T002 is not started.
 Files changed: .gitignore (new), IMPLEMENTATION_LOG.md (new), TODO.md (T001 status).
 Human review needed: make the repository private; review the ignore policy; confirm the assessment deadline.
+```
+
+```text
+Date/time: 2026-12-04 (continued session)
+Tasks completed: T001 (privacy verified after the owner made the repository private), T002 (Node 24 + npm pin + committed lockfile).
+Tests/commands run: unauthenticated GitHub API visibility check (404 = private); node --version; npm --version; cat .nvmrc; npm install --package-lock-only; npm ci; git status --short.
+Known failures or blockers: none for Phase 0. Assessment deadline still unconfirmed (human decision).
+Next task ID: T003 — Configure strict TypeScript.
+Files changed: .nvmrc (new), package.json (new), package-lock.json (new, generated), TODO.md, IMPLEMENTATION_LOG.md.
+Human review needed: review the Phase 0 branch `chore/project-setup` and approve merging it into main; confirm whether the earlier public window of the repository needs to be raised with Aptos.
 ```
