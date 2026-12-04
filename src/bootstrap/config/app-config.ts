@@ -21,6 +21,8 @@ const environmentSchema = z.object({
     .string()
     .min(1)
     .refine(isPostgresUrl, 'must be a postgres:// or postgresql:// connection URL'),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).max(300_000).default(5_000),
 
   API_HOST: z.string().min(1).default('0.0.0.0'),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
@@ -44,6 +46,10 @@ export interface AppConfig {
   readonly nodeEnv: NodeEnvironment;
   readonly logLevel: LogLevel;
   readonly databaseUrl: string;
+  /** Maximum simultaneous PostgreSQL sessions held by one process. */
+  readonly databasePoolMax: number;
+  /** Server-side cap on one statement, in milliseconds; `0` disables the cap. */
+  readonly databaseStatementTimeoutMs: number;
   readonly apiHost: string;
   readonly apiPort: number;
   readonly terminalTokenSecret: string;
@@ -96,6 +102,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     nodeEnv: env.NODE_ENV,
     logLevel: env.LOG_LEVEL,
     databaseUrl: env.DATABASE_URL,
+    databasePoolMax: env.DATABASE_POOL_MAX,
+    databaseStatementTimeoutMs: env.DATABASE_STATEMENT_TIMEOUT_MS,
     apiHost: env.API_HOST,
     apiPort: env.API_PORT,
     terminalTokenSecret: env.TERMINAL_TOKEN_SECRET,

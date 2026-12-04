@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "db:migrate": "npm run build && node --env-file-if-exists=.env dist/bootstrap/migrate.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
@@ -31,6 +33,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "zod": "4.6.7"
   }

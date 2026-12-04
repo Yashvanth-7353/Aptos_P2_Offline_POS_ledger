@@ -1,0 +1,30 @@
+name: aptos-p2-pos-ledger
+
+# Development datastore only. Application services (api-a, api-b, worker, pos-simulator)
+# join this file in T032. Credentials are local placeholders that match `.env.example`;
+# a deployed environment supplies its own values.
+services:
+  postgres:
+    # PostgreSQL 18.x. In 18+ the image stores data under /var/lib/postgresql/18/docker and
+    # declares its volume one level up, so the named volume mounts at /var/lib/postgresql.
+    # Mounting at the pre-18 path (/var/lib/postgresql/data) makes the container refuse to start.
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aptos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aptos}
+      POSTGRES_DB: ${POSTGRES_DB:-aptos_p2}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # $$ escapes Compose interpolation so the container shell expands its own variables.
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres-data:

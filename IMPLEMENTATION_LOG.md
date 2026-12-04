@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Product implementation has not started.** The repository contains the five project-context documents, this log, the repository ignore policy, and the Node/npm runtime pin. There is no application code, no TypeScript configuration, no dependency, no database, no migration, no API server, no worker, no simulator, and no test yet. Nothing in this application can be started or executed.
+**Phase 0 is complete (T001–T008) and the database foundation has started (T009).** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, and the single timestamped SQL migration runner with its `schema_migrations` history table. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **45 tests pass**, including 8 integration tests that ran against a real PostgreSQL server.
 
-**Phase 0 tooling tasks T001–T006 are complete and verified, as are T007 (environment validation) and T008 (structured logging).** The repository has a compiling TypeScript project with a working test suite, an explicit layer map, a fail-fast environment contract, and a JSON logger that redacts credentials: all gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and 23 unit tests pass. There is still no product code, no HTTP server, no database, and no worker; `src/` contains `shared/service-info.ts`, `shared/logging/*`, and `bootstrap/config/app-config.ts` plus boundary documentation.
+There is still no product code: no HTTP server, no worker, no POS simulator, and no domain table. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `bootstrap/config/app-config.ts`, `bootstrap/database.ts`, and the migration CLI entry point.
 
 ---
 
@@ -35,15 +35,15 @@
 
 | Item | State |
 |---|---|
-| Current development phase | Phase 0 — Repository and developer tooling |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008 |
-| Current task ID | None in progress. Next task is **T009** — Add PostgreSQL Docker service |
-| Remaining major tasks | T009–T104 (Phases 0–12 of `TODO.md`) |
-| Application run status | Not runnable as a service. Typecheck, build, lint, format and test checks all pass (2 unit tests); no HTTP server, worker, or simulator exists. |
-| Test status | Vitest installed; 23 unit tests in 3 files, all passing headlessly (service label, environment contract, logging and redaction); coverage reporting works. No integration, concurrency, replay, or failure tests yet. |
-| Database status | None. No PostgreSQL instance configured for the project, no migration files. |
-| Version control | `main` at `f549777 Initial setup`; `chore/project-setup` (T001/T002) is pushed; T003 work is on `chore/strict-typescript`, branched from it because `main` does not yet contain the manifest. Neither branch is merged into `main`. |
-| Known blockers | None for Phase 0. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
+| Current development phase | Phase 1 — Database foundation and schema |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009 |
+| Current task ID | None in progress. Next task is **T010** — Create the core POS event-storage schema |
+| Remaining major tasks | T010–T032 (Phases 1–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml`; typecheck, build, lint, format and test checks all pass (45 tests); there is no HTTP server, worker, or simulator. |
+| Test status | Vitest; 45 tests in 6 files, all passing headlessly. 37 are unit tests; 8 are PostgreSQL integration tests (pool, transactions, health, migration apply-once, checksum immutability, migration rollback) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Schema contains only the runner-owned `schema_migrations` table; no domain table exists yet. |
+| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T009 and is pushed. Nothing is merged into `main`. |
+| Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
 
@@ -57,6 +57,9 @@
 8. **Source directory skeleton with boundary documentation** (`src/README.md`, `src/bootstrap/`, `src/api/`, `src/workers/`, `src/modules/`, `migrations/`) — each directory states its responsibility, allowed dependencies, and forbidden imports; no empty per-module trees were created in advance.
 9. **Fail-fast environment contract** (`src/bootstrap/config/app-config.ts`, `.env.example`) — one Zod schema validates every required variable, maps it to a frozen camelCase `AppConfig`, and reports all problems by variable name without echoing secret values.
 10. **Structured JSON logging with redaction** (`src/shared/logging/`) — Pino root logger with service/env base fields, request/correlation ID child loggers, and path-based redaction proven by tests to strip bearer tokens and signed lease tokens.
+11. **PostgreSQL development datastore** (`compose.yaml`) — PostgreSQL 18.7 with the 18+ data layout, a named volume, an env-overridable credential set matching `.env.example`, a `pg_isready` health check, and a restart policy. Verified healthy and durable across a container restart and an image re-create.
+12. **One bounded database pool per process** (`src/shared/db/database.ts`, `src/bootstrap/database.ts`) — pool size, connection timeout, idle timeout and statement timeout are explicit; multi-step work runs on one `pg` client inside one transaction; a failed unit of work rolls back and rethrows the original error; health checks return a result instead of throwing; shutdown is idempotent.
+13. **Single timestamped SQL migration runner** (`src/shared/db/migrations.ts`, `src/bootstrap/migrate.ts`, `npm run db:migrate`) — validates and orders migration files, serialises concurrent runners with a session advisory lock, creates and uses `schema_migrations`, applies each pending file in its own transaction with its history row, refuses to run when an applied file's checksum changed, and reports what it applied versus what was already applied.
 
 No product feature exists yet.
 
@@ -66,7 +69,7 @@ No product feature exists yet.
 |---|---|---|
 | None | — | — |
 
-Every Phase 0 task that has been started (T001, T002) is complete; nothing is half-implemented.
+Every task that has been started (T001–T009) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
@@ -74,7 +77,7 @@ Everything the product requires: POS terminal simulator with durable SQLite outb
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work. There is no dev server, no worker, and no database yet. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, and `npm run db:migrate` applies pending migrations. There is no dev server, worker, or simulator yet. Section J lists exactly what can be executed today.
 
 ---
 
@@ -98,8 +101,9 @@ Aptos/P2
 ├── STACK.md                  Project document
 ├── TODO.md                   Project document
 ├── .env.example              Safe local placeholders (validated by the config schema) — IMPLEMENTED
+├── compose.yaml              PostgreSQL 18.7 service, named volume, health check — IMPLEMENTED
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
-├── migrations/               Versioned SQL migrations (README now, first migration T012) — SKELETON
+├── migrations/               Versioned SQL migrations (runner ready; first schema migration T010) — READY
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
@@ -108,11 +112,19 @@ Aptos/P2
 │   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
 │   ├── api/                  HTTP adapter (README only until T032) — SKELETON
 │   ├── bootstrap/
+│   │   ├── database.ts              Configuration → one bounded pool, per process role — IMPLEMENTED
+│   │   ├── database.test.ts         5 tests for pool mapping and lifecycle — IMPLEMENTED
+│   │   ├── migrate.ts               Migration CLI entry point (`npm run db:migrate`) — IMPLEMENTED
 │   │   └── config/
 │   │       ├── app-config.ts        Environment schema + fail-fast loader — IMPLEMENTED
-│   │       └── app-config.test.ts   12 unit tests for the environment contract — IMPLEMENTED
+│   │       └── app-config.test.ts   13 unit tests for the environment contract — IMPLEMENTED
 │   ├── modules/              Business modules (README only until the first module) — SKELETON
 │   ├── shared/
+│   │   ├── db/
+│   │   │   ├── database.ts          Bounded pool, transactions, health, idempotent close — IMPLEMENTED
+│   │   │   ├── database.integration.test.ts  8 real-PostgreSQL tests — IMPLEMENTED
+│   │   │   ├── migrations.ts        Timestamped SQL runner and history table — IMPLEMENTED
+│   │   │   └── migrations.test.ts   8 discovery, naming and checksum tests — IMPLEMENTED
 │   │   ├── logging/
 │   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
 │   │   │   ├── logger.ts             Pino factory, redaction, request context — IMPLEMENTED
@@ -124,7 +136,7 @@ Aptos/P2
 └── dist/                     Build output (ignored, not committed)
 ```
 
-The code-bearing part is a single module plus its build configuration: `src/shared/service-info.ts` compiles to `dist/shared/service-info.js` (ESM) with declarations and source maps. There are no modules with behaviour, no processes, and no data flows yet, so any architecture diagram showing running components would be false and this section stops here.
+The code-bearing part is a flat library plus its build configuration: `shared/service-info.ts`, `shared/logging/*`, `shared/db/*` and `bootstrap/*` compile to ESM in `dist/` with declarations and source maps. The only running component is the PostgreSQL container; the only executable entry point is the migration CLI. There are no business modules, no HTTP server, no worker, and no simulator, so any architecture diagram showing the API tier or the terminal would still be false and this section stops here.
 
 ### B.2 Planned architecture (NOT implemented — reference only)
 
@@ -959,6 +971,161 @@ During implementation `npm run typecheck` failed with `TS2304: Cannot find name 
 
 ---
 
+### C.9 T009 — PostgreSQL service, bounded pool and SQL migration runner
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+A reproducible local PostgreSQL 18 datastore, exactly one bounded connection pool per process, and the single migration runner that owns schema history. Together they make every later schema task a matter of adding a SQL file rather than inventing data-access plumbing under time pressure.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §1.1 (PostgreSQL 18.x, `pg` 8.x with pooling, plain SQL migrations and one runner), §1.3 and §10 (Compose service with a persistent named volume and health check), §2 (one pool per role, graceful shutdown), `CONVENTIONS.md` §7 (parameterised SQL, one client per transaction, release in `finally`, preserve the original error), ADR-018 (no ORM), and `TODO.md` T009.
+
+#### 3. Engineering problem being solved
+
+Three failures had to be made impossible before any table existed: schema drift between machines, an unbounded connection count that exhausts PostgreSQL under load, and multi-statement writes that silently lose atomicity because each statement went through `pool.query` instead of one client.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `compose.yaml` | New. `postgres` service: `postgres:18.7-alpine`, env-overridable credentials, port mapping, `postgres-data` named volume at `/var/lib/postgresql`, `pg_isready` health check, `restart: unless-stopped`. |
+| `src/shared/db/database.ts` | New. `Database` class: bounded pool, `withConnection`, `withTransaction`, `checkHealth`, idempotent `close`. |
+| `src/shared/db/migrations.ts` | New. `loadMigrationFiles`, `checksumOf`, `runMigrations`, `MigrationError`, `MIGRATION_ADVISORY_LOCK_KEY`. |
+| `src/shared/db/database.integration.test.ts` | New. 8 tests against a real PostgreSQL server. |
+| `src/shared/db/migrations.test.ts` | New. 8 discovery, naming, ordering and checksum tests. |
+| `src/bootstrap/database.ts` | New. `databaseSettingsFrom`, `openDatabase`, `ProcessRole` — configuration-to-pool wiring. |
+| `src/bootstrap/database.test.ts` | New. 5 tests for mapping, role labels, overrides and lifecycle. |
+| `src/bootstrap/migrate.ts` | New. Migration CLI entry point; prints a JSON report and sets a non-zero exit code on failure. |
+| `src/bootstrap/config/app-config.ts` | Added `DATABASE_POOL_MAX` and `DATABASE_STATEMENT_TIMEOUT_MS` to the schema, `AppConfig` and mapping. |
+| `src/bootstrap/config/app-config.test.ts` | Updated the defaults assertion; added override and out-of-range cases (13 tests). |
+| `package.json` | Added `pg` 8.23.1, `@types/pg` 8.23.1 and the `db:migrate` script. |
+| `.env.example` | Documented the pool size, statement timeout and optional `POSTGRES_PORT`. |
+| `migrations/README.md` | Rewritten for the implemented runner: history table, checksums, advisory lock, per-file transaction, timeout handling. |
+| `src/README.md` | Documented `shared/db/` ownership (pool and runner) versus module repositories. |
+
+#### 5. Responsibility of each file
+
+- `compose.yaml` is the only definition of the local datastore. The volume path is the PostgreSQL 18 layout (`/var/lib/postgresql`); the pre-18 path `/var/lib/postgresql/data` makes the 18 image refuse to start, so the comment states why.
+- `src/shared/db/database.ts` owns pool construction and session discipline. It does not know any table.
+- `src/shared/db/migrations.ts` owns migration discovery, hashing, locking and history. It does not know any domain table.
+- `src/bootstrap/database.ts` is the composition root: configuration in, pool out. Business modules never read environment variables.
+- `src/bootstrap/migrate.ts` is an executable adapter around the runner so migrations never run inside an API or worker process.
+
+#### 6. Complete execution flow
+
+1. `docker compose up -d postgres` pulls `postgres:18.7-alpine`, creates the `postgres-data` volume and the project network, starts the container, and polls `pg_isready -U $POSTGRES_USER -d $POSTGRES_DB` every 5 s until it reports healthy.
+2. `npm run db:migrate` compiles the project and runs `dist/bootstrap/migrate.js`.
+3. The CLI loads `.env` when present (`--env-file-if-exists`), validates the environment with `loadConfig`, and creates a logger and one pool labelled `aptos-p2-pos-ledger:migrate`.
+4. `runMigrations` loads and validates the migration files, checks out one client, takes the session advisory lock, and disables `statement_timeout` for that session.
+5. It creates `schema_migrations` if absent and reads the recorded versions and checksums.
+6. Every recorded version that still exists on disk is checksum-compared; any mismatch aborts the run before a single statement is applied.
+7. Each pending file runs as `BEGIN` → file SQL → history `INSERT` → `COMMIT`. A failure rolls back that file only.
+8. The session's original `statement_timeout` is restored, the advisory lock is released, the client returns to the pool, the pool closes, and the JSON report is logged.
+
+#### 7. Business rules and validation logic
+
+- File names must match `^\d{14}_[a-z0-9]+(_[a-z0-9]+)*\.sql$`; any other `.sql` file aborts the run instead of being ignored, because a mis-typed name would otherwise silently never run.
+- Two files sharing a version abort the run.
+- Migration order is timestamp order, never directory order.
+- Line endings are normalised to LF before hashing and execution, so a Windows checkout is not mistaken for an edited migration.
+- An applied migration's SHA-256 is immutable; editing one aborts the run (`MIGRATION_CHECKSUM_MISMATCH`).
+- `DATABASE_POOL_MAX` is 1–100 (default 10) and `DATABASE_STATEMENT_TIMEOUT_MS` is 0–300 000 (default 5 000). `0` disables the statement cap.
+- The pool refuses to construct below one connection.
+
+#### 8. Database operations
+
+`schema_migrations` DDL (created by the runner, not by a migration, so a fresh database can be migrated):
+
+```sql
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  checksum CHAR(64) NOT NULL,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  execution_ms INTEGER NOT NULL CHECK (execution_ms >= 0),
+  applied_by TEXT NOT NULL DEFAULT current_user
+);
+```
+
+Session statements: `pg_advisory_lock($1)` / `pg_advisory_unlock($1)` on key `8675309`, `current_setting('statement_timeout')`, and `set_config('statement_timeout', $1, false)` — all parameterised. `SELECT 1` is the readiness probe. Column types are real: `TIMESTAMPTZ` for instants, `CHAR(64)` for the SHA-256, `INTEGER` for duration.
+
+#### 9. Transaction boundaries
+
+| Boundary | Contents | Reason |
+|---|---|---|
+| One migration file | its DDL/DML + its `schema_migrations` row | A failed file leaves neither schema changes nor a history record, so it can be fixed and re-run |
+| Application transaction | whatever the caller passes to `withTransaction` | One client per transaction; `pool.query` is never used mid-transaction |
+
+The run as a whole is deliberately **not** one transaction: applied files are immutable and recorded individually, so a later failure must not roll back work that another environment may already have observed. The advisory lock, not a global transaction, is what prevents concurrent duplication.
+
+#### 10. Concurrency handling
+
+- A session-level advisory lock serialises runners. The lock is released explicitly and, if the connection drops, by PostgreSQL when the session ends.
+- The pool is bounded per process, so N API replicas cost at most N × `DATABASE_POOL_MAX` sessions.
+- `close()` is idempotent and lets in-flight sessions finish before resolving.
+- No in-process mutex is used for anything correctness-critical.
+
+#### 11. Error handling and failure recovery
+
+- `MigrationError` carries a stable `code`: `MIGRATION_DIRECTORY_UNREADABLE`, `MIGRATION_FILE_NAME_INVALID`, `MIGRATION_VERSION_DUPLICATE`, `MIGRATION_CHECKSUM_MISMATCH`, `MIGRATION_FAILED`.
+- A failing migration rolls back, logs the rollback failure separately if that also fails, and rethrows the original error with the file name attached.
+- The CLI returns exit code 1 on any failure and 0 on success, so a Compose or CI step can gate on it.
+- A configuration error is reported as its variable list on stderr (the logger needs validated configuration); it never prints values.
+- `checkHealth` converts a connection or query failure into `{ ok: false, error }` instead of throwing, which is what the T016 readiness endpoint needs.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| PostgreSQL 18 data directory moved | Volume mounts at `/var/lib/postgresql`; the pre-18 path makes the container exit |
+| Two runners start together | Session advisory lock; the second waits, then finds the files applied |
+| Applied migration edited | Checksum comparison aborts before applying anything |
+| CRLF checkout on Windows | LF normalisation before hashing and execution |
+| Migration missing on disk but recorded | Reported as `unknownAppliedVersions` and warned, not silently treated as pending |
+| Long DDL versus app statement timeout | Migration session sets `statement_timeout = 0`, restores the previous value afterwards |
+| Failed rollback | Secondary error logged; the original exception is still what propagates |
+| `close()` called twice (signal handler + `finally`) | Second call is a no-op |
+| Missing `.env` | Fail-fast configuration error naming the missing variables |
+
+#### 13. APIs or interfaces involved
+
+`new Database(settings, logger)`, `database.withConnection(work)`, `database.withTransaction(work)`, `database.checkHealth()`, `database.close()`, `database.pool`; `loadMigrationFiles(directory)`, `checksumOf(sql)`, `runMigrations(pool, directory, logger?)`; `databaseSettingsFrom(config, role)`, `openDatabase(config, logger, role)`; npm script `db:migrate`. No HTTP interface exists yet.
+
+#### 14. Tests written and what they verify
+
+- `src/shared/db/database.integration.test.ts` (8): checks out and releases a pooled connection and reports the scratch database; commits all statements of a transaction; rolls back a failed transaction and preserves the original error message; reports healthy with a measured round trip; reports unhealthy without throwing when the server is unreachable; applies a real migration once, then reports it as already applied without re-executing its `INSERT`; refuses an edited applied migration with `MIGRATION_CHECKSUM_MISMATCH`; rolls back a failing migration so its table does not exist and no history row is recorded. The suite creates a UUID-named scratch database and drops it with `FORCE` afterwards.
+- `src/shared/db/migrations.test.ts` (8): timestamp ordering; non-SQL files ignored; invalid file names and duplicate versions rejected; unreadable directory reported; CRLF and LF checkouts checksum equally; SHA-256 shape; stability and sensitivity of the checksum.
+- `src/bootstrap/database.test.ts` (5): configuration-to-pool mapping, role labels, environment overrides, pool construction and double close without a server, and rejection of `maxConnections: 0`.
+- `src/bootstrap/config/app-config.test.ts` (+1): pool size and statement timeout defaults, overrides and range rejection.
+
+When no PostgreSQL is reachable, the integration suite prints the host/database and the reason and skips — it never reports a fake pass.
+
+#### 15. Actual results
+
+- `docker compose up -d postgres` → container started, image `postgres:18-alpine` pulled, then pinned to `postgres:18.7-alpine`; health reported `healthy` after 2 s (first run) and 8 s after a restart and after the image re-create.
+- `docker compose exec postgres postgres --version` → `postgres (PostgreSQL) 18.7`.
+- Durability: a `persistence_probe` row written before `docker compose restart postgres` was still readable afterwards; `schema_migrations` also survived the image change and re-create.
+- `npm test` → `Test Files 6 passed (6)`, `Tests 45 passed (45)`; the 8 database tests executed against PostgreSQL 18.7, not skipped.
+- `npm run db:migrate` (twice, with environment variables supplied) → both exited 0 and logged `discovered: 0, applied: [], alreadyApplied: 0`; `\d schema_migrations` shows the expected columns, primary key and check constraint. A first run without environment variables exited 1 with `ConfigurationError` naming `DATABASE_URL`, `TERMINAL_TOKEN_SECRET`, `LEASE_HMAC_SECRET`, which is the intended fail-fast behaviour.
+- `typecheck`, `lint`, `format:check` and `build` exit 0.
+
+#### 16. Architectural decisions and reasons
+
+- **Pin the patch image (`18.7-alpine`)** rather than the floating `18-alpine`: the reviewer and the author migrate against the same server, and `STACK.md` only requires staying within 18.x.
+- **History table created by the runner, not by a migration:** a fresh database must be migratable without a bootstrap special case, and the runner is the only writer.
+- **Checksum enforced on every run:** an edited applied migration is the classic cause of environments that silently diverge; failing loudly is cheaper than debugging it later.
+- **One transaction per file:** keeps rollback scope small and lets earlier files stay applied, which is how every mainstream runner behaves.
+- **Advisory lock rather than "run migrations in one deployment step only":** Compose, CI, and a developer can all run the command; the database, not the deployment process, guarantees the invariant.
+- **Migration session disables `statement_timeout`:** DDL legitimately outruns the application timeout, and the previous value is restored so pooled sessions are unaffected.
+- **Two new configuration knobs instead of constants:** pool size and statement timeout are exactly the values an operator needs to tune without a rebuild; the rest stay constants so the environment contract does not sprawl.
+- **`pg` types come from `@types/pg`,** because `pg` ships no declarations; the driver stays raw SQL with no ORM (ADR-018).
+- **Integration tests create their own database** rather than mutating the development database: tests must be repeatable and must never depend on or damage local data.
+
+---
+
 ## D. Database implementation
 
 ### D.1 Current state
@@ -1170,6 +1337,36 @@ None. Vitest is planned in T005. There are no unit, integration, concurrency, re
 
 No test was skipped silently, and no check is reported as passing that did not run.
 
+### G.11 T009 verification (executed 2026-12-04 on the development machine)
+
+Environment: Windows, Git Bash, Node `v24.19.0`, npm `12.0.2`, Docker `29.7.2`, Docker Compose `v5.4.0`, PostgreSQL `18.7` in the compose container.
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Database starts and becomes healthy | `docker compose up -d postgres` then poll `docker inspect -f '{{.State.Health.Status}}'` | `healthy` | container started; `healthy` after 2 s | PASS |
+| 2 | Server version is 18.x | `docker compose exec postgres postgres --version` | `18.x` | `postgres (PostgreSQL) 18.7` | PASS |
+| 3 | Data survives a restart | insert a probe row, `docker compose restart postgres`, select it | row still present | `1 | written-before-restart` | PASS |
+| 4 | Data survives container re-creation with the pinned image | `docker compose up -d postgres` after changing the image tag, then select | data present | `schema_migrations` retained, 0 history rows | PASS |
+| 5 | Pool acquires and releases a real connection | `npm test` (integration suite) | pass | connection reports the scratch database | PASS |
+| 6 | Failed unit of work rolls back | integration test | no row, original error | `rejects.toThrow('deliberate failure')`, count stayed 1 | PASS |
+| 7 | Migration applies once, second run reports it applied | `runMigrations` twice in the integration suite | 1 applied, then 0 applied / 1 already applied | exactly that; the migration's `INSERT` ran once | PASS |
+| 8 | Edited applied migration is refused | integration test | `MIGRATION_CHECKSUM_MISMATCH` | that code | PASS |
+| 9 | Failing migration leaves nothing behind | integration test | table absent, no history row | `to_regclass` null, 0 rows | PASS |
+| 10 | Migration CLI runs against the container | `npm run db:migrate` (twice) with env vars | exit 0, JSON report | exit 0 both times; `discovered: 0` | PASS |
+| 11 | Missing configuration fails fast | `npm run db:migrate` without env | non-zero, names variables, no values | exit 1, `ConfigurationError` listing the three variables | PASS |
+| 12 | Full suite | `npm test` | all pass | `Test Files 6 passed (6)`, `Tests 45 passed (45)` | PASS |
+| 13 | Typecheck | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 14 | Lint | `npm run lint` | exit 0 | exit 0 | PASS |
+| 15 | Formatting | `npm run format:check` | exit 0 | exit 0 | PASS |
+| 16 | Build | `npm run build` | exit 0 | exit 0 | PASS |
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| PostgreSQL 18 container would exit on the pre-18 volume path | PostgreSQL 18 moved `PGDATA` to `/var/lib/postgresql/18/docker` and the image's declared volume to `/var/lib/postgresql` | Mounted the named volume at `/var/lib/postgresql` and documented the reason in `compose.yaml` |
+| `npm run db:migrate` exited 1 with a raw stack trace | No `.env` exists in the repository, so `loadConfig` correctly rejected the environment, but the CLI let the error escape before the logger existed | Caught the configuration error in the CLI and printed its variable list to stderr, returning exit 1 |
+
+No check in this table was inferred. The integration tests were not skipped: the suite would have printed a skip warning and the run would have reported 37 tests instead of 45.
+
 ---
 
 ## H. Git development history
@@ -1189,6 +1386,7 @@ No test was skipped silently, and no check is reported as passing that did not r
 | T006 source skeleton | `chore/strict-typescript` | `b60cc69 Add source directory skeleton` | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T007 environment validation | `chore/strict-typescript` | `f139489 Add environment configuration validation` | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T008 structured logging | `chore/strict-typescript` | `Add structured application logging` (single commit) | `src/shared/logging/{log-levels.ts,logger.ts,logger.test.ts}`, `src/bootstrap/config/app-config.ts`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T009 PostgreSQL service, pool and migration runner | `chore/strict-typescript` | `Add PostgreSQL service and migration runner` (single commit) | `compose.yaml`, `src/shared/db/{database.ts,migrations.ts}` plus their tests, `src/bootstrap/{database.ts,migrate.ts,database.test.ts}`, `src/bootstrap/config/app-config.ts` and test, `.env.example`, `package.json`, `package-lock.json`, `migrations/README.md`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -1214,9 +1412,10 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 
 | Item | Kind | Note |
 |---|---|---|
-| No `.env.example` | Gap | Arrives with T007; the ignore rule that re-includes it already exists |
-| No integration tests | Gap | PostgreSQL, concurrency and replay tests arrive with the schema and composition root (T011 onward) |
-| Config fields not yet consumed | Expected | `databaseUrl`, `apiPort`, secrets and batch bounds are validated now and used from T010/T032/T035 onward |
+| Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
+| Pool and migration code is exercised only by tests and the CLI | Expected | The API process that consumes the pool arrives in T016 |
+| `databaseUrl`, secrets and batch bounds are not yet consumed beyond the pool | Expected | Consumed by the API, worker, and ingestion from T016/T018/T020 onward |
+| Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
 | No `vitest.config.ts` | Intentional | Defaults suffice for unit tests; a config is added when integration setup files or timeouts are needed |
 | Lint runs are type-aware and therefore slower | Accepted cost | Chosen because `no-floating-promises` protects the transactional code paths |
 | `dist/` may hold stale files after a failed build | Low risk | `noEmitOnError` blocks new emission, and `dist/` is ignored by Git; Docker/CI builds start from a clean tree (T101) |
@@ -1275,6 +1474,16 @@ npm run lint
 npm run format
 npm run format:check
 
+# start (or restart) the development PostgreSQL and wait for its health check
+docker compose up -d postgres
+docker compose ps
+
+# apply pending migrations (exit 1 on failure); needs DATABASE_URL and the two secrets
+npm run db:migrate
+
+# inspect the database without a local psql client
+docker compose exec postgres psql -U aptos -d aptos_p2 -c '\dt'
+
 # tests: single headless run, watch mode, coverage report
 npm test
 npm run test:watch
@@ -1284,9 +1493,11 @@ npm run test:coverage
 node --env-file=.env.example -e "import('./dist/bootstrap/config/app-config.js').then(m => console.log(JSON.stringify(m.loadConfig().apiPort)))"
 ```
 
+Migrations need `DATABASE_URL`, `TERMINAL_TOKEN_SECRET` and `LEASE_HMAC_SECRET`. Either copy `.env.example` to `.env` (git-ignored; `db:migrate` loads it with Node's `--env-file-if-exists`) or export them for the shell.
+
 ### J.3 Not yet available
 
-Application start, migrations, seeding, tests, POS simulator, harness, projection rebuild, and reporting do not exist. Do not document or guess their commands until they are implemented and actually executed.
+Application start, seeding, POS simulator, harness, projection rebuild, and reporting do not exist. Do not document or guess their commands until they are implemented and actually executed.
 
 ---
 
@@ -1320,3 +1531,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T006 completed: created the layer directories with boundary documentation (`src/README.md`, layer READMEs, `migrations/README.md`), deliberately without empty per-module placeholder trees, and recorded the directory policy. |
 | 2026-12-04 | T007 completed: added the Zod environment contract with camelCase frozen `AppConfig`, fail-fast `ConfigurationError`, `.env.example`, 12 unit tests, and the T007 record with fail-fast and example-file evidence. |
 | 2026-12-04 | T008 completed: added the shared Pino logger with JSON output, request/correlation child loggers, path-based redaction, 9 tests, and the T008 record including the typecheck-only defect that tests could not catch. |
+| 2026-12-04 | T009 completed: added the PostgreSQL 18.7 Compose service, the bounded pool with transactions/health/idempotent shutdown, the timestamped SQL runner with `schema_migrations`, an advisory lock and checksum immutability, the migration CLI, 21 new tests (8 against real PostgreSQL), and the T009 record with container, durability and CLI evidence. |

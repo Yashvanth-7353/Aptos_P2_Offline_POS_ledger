@@ -28,6 +28,10 @@ src/
 example money, canonical hashing, the business-day calendar, typed errors, ID/clock abstractions.
 It must not become a general "utils" dumping ground (`CONVENTIONS.md` §3.3).
 
+`shared/db/` holds the process-wide `pg` pool and transaction helper (`database.ts`) and the single
+versioned SQL migration runner (`migrations.ts`). Concrete repositories live in their module's
+`infrastructure/` layer and receive the pool or a transaction client from the caller.
+
 Enforcement today is review plus ESLint. A machine-checked import-boundary rule will be added when
 the first module lands, because a rule over zero files proves nothing.
 

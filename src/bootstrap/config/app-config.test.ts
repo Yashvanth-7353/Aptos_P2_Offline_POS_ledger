@@ -27,6 +27,8 @@ describe('loadConfig', () => {
       nodeEnv: 'development',
       logLevel: 'info',
       databaseUrl: 'postgres://aptos:aptos@localhost:5432/aptos_p2',
+      databasePoolMax: 10,
+      databaseStatementTimeoutMs: 5_000,
       apiHost: '0.0.0.0',
       apiPort: 3001,
       terminalTokenSecret: 'local-dev-terminal-token-secret-change-me',
@@ -43,6 +45,8 @@ describe('loadConfig', () => {
       LOG_LEVEL: 'warn',
       API_HOST: '127.0.0.1',
       API_PORT: '8080',
+      DATABASE_POOL_MAX: '4',
+      DATABASE_STATEMENT_TIMEOUT_MS: '2000',
       BATCH_MAX_EVENTS: '250',
       BATCH_MAX_BYTES: '2048',
     });
@@ -52,6 +56,8 @@ describe('loadConfig', () => {
       logLevel: 'warn',
       apiHost: '127.0.0.1',
       apiPort: 8080,
+      databasePoolMax: 4,
+      databaseStatementTimeoutMs: 2_000,
       batchMaxEvents: 250,
       batchMaxBytes: 2048,
     });
@@ -115,6 +121,15 @@ describe('loadConfig', () => {
     expect(issuesOf({ ...validEnvironment, BATCH_MAX_BYTES: '999999999' }).join()).toContain(
       'BATCH_MAX_BYTES',
     );
+  });
+
+  it('rejects a pool size or statement timeout outside the permitted range', () => {
+    expect(issuesOf({ ...validEnvironment, DATABASE_POOL_MAX: '0' }).join()).toContain(
+      'DATABASE_POOL_MAX',
+    );
+    expect(
+      issuesOf({ ...validEnvironment, DATABASE_STATEMENT_TIMEOUT_MS: '999999' }).join(),
+    ).toContain('DATABASE_STATEMENT_TIMEOUT_MS');
   });
 
   it('throws a ConfigurationError whose message lists the issues', () => {

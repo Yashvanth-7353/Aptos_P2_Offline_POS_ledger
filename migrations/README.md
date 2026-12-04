@@ -1,18 +1,29 @@
 # migrations
 
-Versioned plain SQL migrations, applied by the single runner implemented in T011.
+Versioned plain SQL migrations, applied by the single runner in `src/shared/db/migrations.ts`
+(T009). Run them with `npm run db:migrate`, which builds the project and executes the compiled
+entry point `dist/bootstrap/migrate.js` against `DATABASE_URL`.
 
 Rules:
 
-- File names are `YYYYMMDDHHMMSS_short_description.sql`, ordered by timestamp.
-- A migration that has been applied anywhere is immutable. Corrections are new migrations
+- File names are `YYYYMMDDHHMMSS_short_description.sql`, ordered by timestamp. The runner rejects
+  any other name, and rejects two files that share a version.
+- A migration that has been applied anywhere is immutable. The runner stores a SHA-256 checksum in
+  `schema_migrations` and refuses to run if a recorded file changed; corrections are new migrations
   (`CONVENTIONS.md` §4).
 - Each file is plain SQL so constraints, partial indexes, and lock-relevant DDL stay visible and
   reviewable (ADR-018). No ORM-generated schema.
-- Migrations must be safe to run once; the runner records applied versions and reports already
-  applied files instead of reapplying them.
+- Each file runs in its own transaction together with its history row, so a failing migration leaves
+  neither schema changes nor a history record. Multi-statement SQL is therefore allowed, but SQL that
+  cannot run inside a transaction (for example `CREATE INDEX CONCURRENTLY`) is not.
+- The runner takes a session advisory lock for the whole run, so two concurrent runners serialise
+  instead of applying the same file twice. A second run reports pending files as already applied.
+- Statements run with `statement_timeout` disabled for the migration session only, because DDL can
+  legitimately exceed the application timeout. It is restored before the client returns to the pool.
+- Line endings are normalised to LF before hashing, so a Windows checkout does not look like an
+  edited migration.
 - Schema DDL mirrors `STACK.md` §5. Any added column or index must be justified in
   `IMPLEMENTATION_LOG.md` and must not remove a documented invariant.
 
-This directory currently contains documentation only. The first migration arrives with T012
-(stores and terminals).
+The directory currently holds no migration files: the runner and its history table were added in
+T009, and the first schema migration arrives with T010 (stores and terminals).
