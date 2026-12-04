@@ -60,7 +60,9 @@ Modules are created with their first real implementation, not in advance. Planne
 
 `workers/batch/` owns the batch lifecycle: `SKIP LOCKED` claiming, the processing transaction, event-state and batch-status writes, failure recording and the poll loop. The business effect is an injected `BatchProcessor`; `modules/sales/infrastructure/sale-batch-processor.ts` supplies the sale effect and the `worker` role selects it. Returns and voids arrive with T020.
 
-`modules/sales/` owns sale aggregates, financial postings and the store-day totals projection. Postings are append-only and a database trigger enforces it. `harness/verification/totals-oracle.ts` recomputes expected totals independently of the projection code and is the start of the assessment harness.
+`modules/sales/` owns sale aggregates, financial postings, the store-day totals projection, and return/void corrections. `sales-ledger.ts` is the only place that allocates a posting sequence or moves a projection bucket. Returns and voids are compensating postings; one that arrives before its sale is parked in `event_dependencies` and settled by the sale's transaction in occurrence order, so `v_operational_exceptions` shows unresolved and quarantined work. Postings are append-only and a database trigger enforces it.
+
+`harness/verification/totals-oracle.ts` recomputes expected totals independently of the projection code and is the start of the assessment harness.
 
 `ingestion` owns batch acceptance: request validation, the canonical payload hash, atomic
 persistence of the batch, events and initial processing state, retry/conflict identity, and the

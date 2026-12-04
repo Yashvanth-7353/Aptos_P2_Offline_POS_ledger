@@ -21,7 +21,7 @@ import {
   expectedSaleTotals,
   type OracleSale,
 } from '../../../harness/verification/totals-oracle.js';
-import { SaleBatchProcessor } from './sale-batch-processor.js';
+import { SalesBatchProcessor } from './sales-batch-processor.js';
 
 /**
  * Sale processing through the real worker and PostgreSQL.
@@ -115,7 +115,7 @@ function commandFor(events: readonly PosEvent[]): AcceptBatchCommand {
   };
 }
 
-describeWithDatabase('SaleBatchProcessor', () => {
+describeWithDatabase('SalesBatchProcessor', () => {
   let scratch: ScratchDatabase;
   let database: Database;
   let ingestion: PostgresIngestionRepository;
@@ -145,14 +145,14 @@ describeWithDatabase('SaleBatchProcessor', () => {
 
   beforeEach(async () => {
     await database.pool.query(
-      'TRUNCATE ingestion_batches, pos_events, event_processing_state, sale_aggregates, sale_line_aggregates, financial_postings, store_day_totals, projection_generations, active_projection_generation, projection_partition_offsets CASCADE',
+      'TRUNCATE ingestion_batches, pos_events, event_processing_state, event_dependencies, sale_aggregates, sale_line_aggregates, financial_postings, store_day_totals, projection_generations, active_projection_generation, projection_partition_offsets CASCADE',
     );
   });
 
   function worker(): BatchWorker {
     return new BatchWorker({
       database,
-      processor: new SaleBatchProcessor(),
+      processor: new SalesBatchProcessor(),
       logger,
       pollIntervalMs: 5,
       sleep: () => Promise.resolve(),
@@ -414,7 +414,7 @@ describeWithDatabase('SaleBatchProcessor', () => {
     ]);
   });
 
-  it('leaves other event types untouched and reports the batch as pending', async () => {
+  it('settles a return that is in the same batch as its sale', async () => {
     const sale = saleEvent({ sequence: '1', saleReference: 'SALE-1' });
     const returned = returnEvent({
       sequence: '2',
@@ -428,20 +428,49 @@ describeWithDatabase('SaleBatchProcessor', () => {
     expect(outcome).toMatchObject({
       kind: 'COMPLETED',
       batchId: command.batchId,
-      status: 'COMPLETED_WITH_PENDING',
-      applied: 1,
-      pending: 1,
+      status: 'COMPLETED',
+      applied: 2,
+      pending: 0,
     });
     expect(await eventState(sale.eventId)).toMatchObject({ status: 'APPLIED' });
-    expect(await eventState(returned.eventId)).toEqual({
-      status: 'RECEIVED',
-      posting_business_day: null,
+    expect(await eventState(returned.eventId)).toMatchObject({ status: 'APPLIED' });
+    expect((await totalsRows())[0]).toMatchObject({
+      sales_minor: '1250',
+      returns_minor: '500',
+      net_sales_minor: '750',
+    });
+  });
+
+  it('leaves event types without a processor pending', async () => {
+    const redeem = parsePosEvent({
+      eventId: randomUUID(),
+      terminalSequence: '1',
+      schemaVersion: 1,
+      eventType: 'giftcard_redeem',
+      occurredAt: '2026-12-04T15:00:00Z',
+      currencyCode: 'USD',
+      amountMinor: '500',
+      referenceEventId: null,
+      customerId: null,
+      giftCardId: 'CARD-1',
+      payload: { mode: 'ONLINE' },
+    });
+    const command = await accept([redeem]);
+
+    const outcome = await worker().processNextBatch();
+
+    expect(outcome).toMatchObject({
+      kind: 'COMPLETED',
+      batchId: command.batchId,
+      status: 'COMPLETED_WITH_PENDING',
+      applied: 0,
+      pending: 1,
     });
 
     const postings = await database.pool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM financial_postings`,
     );
-    expect(postings.rows[0]?.count).toBe('1');
+    expect(postings.rows[0]?.count).toBe('0');
   });
 
   it('rejects a reused sale reference permanently without touching the first sale', async () => {

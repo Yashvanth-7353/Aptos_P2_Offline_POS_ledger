@@ -23,9 +23,9 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018) and sale processing with immutable postings and a store-day projection (T019) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **227 tests pass**, including 76 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **243 tests pass**, including 86 integration tests that ran against a real PostgreSQL server.
 
-Both process roles run: the API accepts terminal batches and the worker processes sale batches into aggregates, postings and store-day totals. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
+Both process roles run: the API accepts terminal batches and the worker settles sale, return and void batches into aggregates, postings and store-day totals, resolving corrections that arrived before their sale. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/simulator/*`, `main.ts`, `bootstrap/{api.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
 ---
 
@@ -37,10 +37,10 @@ Both process roles run: the API accepts terminal batches and the worker processe
 |---|---|
 | Current development phase | Phase 4 — Central processing and sale/return/void accounting |
 | Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018 |
-| Current task ID | None in progress. Next task is **T020** — Implement return/void dependencies and financial effects |
+| Current task ID | None in progress. Next task is **T021** — Implement business-day close and late adjustments |
 | Remaining major tasks | T020–T032 (Phases 4–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale batches and writes aggregates, postings and totals. There is no runnable POS simulator process. 227 tests pass. |
-| Test status | Vitest; 227 tests in 28 files, all passing headlessly. 151 are unit tests, including 22 against throw-away SQLite files; 76 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 8 sale processing) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas and two workers. No replay or failure-injection tests yet. |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. There is no runnable POS simulator process. 243 tests pass. |
+| Test status | Vitest; 243 tests in 30 files, all passing headlessly. 157 are unit tests, including 22 against throw-away SQLite files; 86 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas and two workers. No replay or failure-injection tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables exist: `schema_migrations` plus every table in `STACK.md` §5. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data and no repository code yet. |
 | Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T012 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
@@ -74,6 +74,7 @@ Both process roles run: the API accepts terminal batches and the worker processe
 22. **Database-backed batch worker** (`src/workers/batch/**`, `src/bootstrap/worker.ts`) — claims one batch per transaction with `FOR UPDATE SKIP LOCKED`, loads its events, runs an injected processor inside the same transaction, persists event states and the final batch status, and commits all of it together. A processor failure rolls back the claim and every effect; a separate transaction records `FAILED_RETRYABLE` (or `FAILED_FINAL` at the attempt bound, or immediately for a permanent failure). Poll loops provide bounded concurrency, and `stop()` claims nothing new while waiting for the in-flight batch before closing the pool. Verified with 9 real-PostgreSQL tests; the business processor arrives with T019.
 
 23. **Sale processing, postings and store-day projection** (`src/modules/sales/**`, `src/harness/verification/totals-oracle.ts`, migration `20261204150000`) — validates the stored sale payload against its header amount, creates the sale and line aggregates idempotently, computes the store-local business day, appends one signed `SALE` posting per sale with a committed per-store sequence, and updates the active store-day totals generation in the same transaction. A database trigger rejects every `UPDATE` or `DELETE` on `financial_postings`. The independent oracle recomputes expected totals from scenario inputs. Verified with 15 tests plus an end-to-end run of the real `worker` role.
+24. **Return and void corrections** (`src/modules/sales/**`, migration `20261204160000`) — a return writes a compensating `RETURN` posting and moves the projection's returns bucket, capping both per-line and aggregate returned amounts; a void writes a `VOID_REVERSAL` posting for the unreturned remainder and marks the sale `VOIDED`. A correction that arrives before its sale is parked in `event_dependencies` as `PENDING_DEPENDENCY`; posting the sale settles its unresolved dependants in occurrence order in the same transaction, so a void-before-sale leaves a visible sale and reversal and a net of zero. Over-returns, second voids and voids after a partial return never post; the last is quarantined. `v_operational_exceptions` lists unresolved dependencies with their age and quarantined events. Verified with 15 new tests (6 unit, 9 PostgreSQL integration).
 
 No user-facing product feature exists yet.
 
@@ -83,15 +84,15 @@ No user-facing product feature exists yet.
 |---|---|---|
 | None | — | — |
 
-Every task that has been started (T001–T012) is complete; nothing is half-implemented.
+Every task that has been started (T001–T020) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
-Everything the product requires: return/void processing and dependency resolution, the remaining business domains (gift cards online and offline, loyalty), business-day close and late adjustments, projection rebuild/hashing/snapshots, the POS simulator process and its concrete HTTP transport (its durable local store and offline batch uploader exist), the full assessment harness, the optional explorer, a totals read API, Docker Compose orchestration beyond the API, worker and PostgreSQL services, `README.md`, and `DESIGN.md`.
+Everything the product requires: the remaining business domains (gift cards online and offline, loyalty), business-day close and late adjustments, projection rebuild/hashing/snapshots, the POS simulator process and its concrete HTTP transport (its durable local store and offline batch uploader exist), the full assessment harness, the optional explorer, a totals read API, Docker Compose orchestration beyond the API, worker and PostgreSQL services, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
-`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints, and `node dist/main.js worker` starts the sale-processing worker. There is no simulator process and no totals API yet. Section J lists exactly what can be executed today.
+`typecheck`, `build`, `lint`, `format`/`format:check`, `test` and `test:coverage` work, `docker compose up -d postgres` starts the database, `npm run db:migrate` applies pending migrations, `npm run build && npm run api` (or `docker compose up -d api`) starts the API with working health and ingestion endpoints, and `node dist/main.js worker` starts the sale, return and void worker. There is no simulator process and no totals API yet. Section J lists exactly what can be executed today.
 
 ---
 
@@ -170,10 +171,14 @@ Aptos/P2
 │   │   ├── sales/
 │   │   │   ├── domain/
 │   │   │   │   ├── sale-payload.ts             Stored-payload validation and line sums — IMPLEMENTED
-│   │   │   │   └── sale-payload.test.ts        4 unit tests — IMPLEMENTED
+│   │   │   │   ├── sale-payload.test.ts        4 unit tests — IMPLEMENTED
+│   │   │   │   ├── return-void-payload.ts      Return lines, sale reference checks — IMPLEMENTED
+│   │   │   │   └── return-void-payload.test.ts 6 unit tests — IMPLEMENTED
 │   │   │   └── infrastructure/
-│   │   │       ├── sale-batch-processor.ts     Aggregates, postings, projection — IMPLEMENTED
-│   │   │       └── sale-batch-processor.integration.test.ts  8 real-PostgreSQL tests — IMPLEMENTED
+│   │   │       ├── sales-ledger.ts             Posting sequence and projection writers — IMPLEMENTED
+│   │   │       ├── sales-batch-processor.ts    Sales, returns, voids, dependencies — IMPLEMENTED
+│   │   │       ├── sales-batch-processor.integration.test.ts  9 real-PostgreSQL tests — IMPLEMENTED
+│   │   │       └── return-void-processor.integration.test.ts  9 real-PostgreSQL tests — IMPLEMENTED
 │   │   └── simulator/
 │   │       ├── README.md                  Module boundary and durability rules — IMPLEMENTED
 │   │       ├── application/
@@ -1901,6 +1906,53 @@ The active `STORE_DAY_TOTALS` generation is created on first sale under a transa
 
 ---
 
+### C.20 T020 — Return/void dependencies and financial effects
+
+**Status:** IMPLEMENTED and verified. Business-day close and late adjustments are T021.
+
+#### 1. Feature name and purpose
+
+Correct a posted sale without touching its original posting: a return credits back what was returned, a void reverses what remains, and either may arrive before the sale it corrects.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §5.3 (return/void rules, over-return caps, void policy), §5.4 (compensating postings and projection buckets), §9.3 invariants 5–6, ADR-011, and `TODO.md` T020.
+
+#### 3. Engineering problem being solved
+
+Offline terminals upload in sequence order per terminal, but a return can reach the server before the sale it references. Dropping it, failing the batch or blocking the worker would lose money; applying it without the sale would break the cumulative caps. The correction is therefore persisted as a dependency, and the sale's transaction settles all dependants it unblocks.
+
+#### 4. Files created
+
+| File | Purpose |
+|---|---|
+| `src/modules/sales/domain/return-void-payload.ts` | Re-validates stored return lines and the sale reference |
+| `src/modules/sales/infrastructure/sales-ledger.ts` | Shared posting sequence and projection writers |
+| `src/modules/sales/infrastructure/sales-batch-processor.ts` | Sale, return and void settlement plus dependency resolution |
+| `migrations/20261204160000_create_operational_exception_view.sql` | `v_operational_exceptions` view |
+| 2 test files | 6 payload unit tests and 9 real-PostgreSQL tests |
+
+#### 5. Contracts
+
+For a return, the processor locks the sale aggregate, re-reads its lines under `FOR UPDATE`, and rejects the event with `OVER_RETURN` if any line's returned quantity or amount, or the aggregate's returned amount, would exceed the sale. An accepted return appends `RETURN`/`RETURNS` with a negative signed amount and adds the magnitude to `returns_minor`, then moves the aggregate to `PARTIALLY_RETURNED` or `FULLY_RETURNED`. A void appends `VOID_REVERSAL`/`VOIDS` for the unreturned remainder, sets `is_voided` and `VOIDED`; a second void is `REJECTED`/`ALREADY_VOIDED`, and a void after any return is `QUARANTINED`/`SALE_PARTIALLY_RETURNED` because no residual-reversal policy is agreed.
+
+A correction whose sale has no aggregate is stored in `event_dependencies` (`RETURN_REQUIRES_SALE` or `VOID_REQUIRES_SALE`) with state `PENDING_DEPENDENCY` and reason `SALE_NOT_POSTED`; its batch completes as `COMPLETED_WITH_PENDING`. When the sale posts, unresolved dependants are selected with `FOR UPDATE`, ordered by `(occurred_at, event_id)`, settled in the same transaction, their dependency becomes `RESOLVED` or `REJECTED`, and the parked batch flips to `COMPLETED` once no event is pending. Postings stay on the sale's original business day until T021 introduces late adjustments.
+
+`v_operational_exceptions` returns two kinds of row: `UNRESOLVED_DEPENDENCY` with the prerequisite event, dependency type and `age_seconds` from the event's occurrence, and `QUARANTINED_EVENT` with its reason code. Nothing is silently discarded.
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/sales src/harness` → 25 passed in 4 files; `npm test` → 243 passed in 30 files.
+- A parked return and a parked void both resolved when a different worker instance processed the later sale batch; the parked batch changed from `COMPLETED_WITH_PENDING` to `COMPLETED`, the dependency to `RESOLVED`, and the view stopped listing it.
+- Void-before-sale produced `SALE 1250` and `VOID_REVERSAL -1250`, totals `sales=1250, voids=1250, net=0`.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `operator is not unique: - unknown` (`42725`) | The projection SQL wrote `-$5` directly | The negative net value is passed as a typed parameter |
+| Tests rejected re-used terminal sequences | Each test reused sequence `1` across batches | A per-test counter allocates unique sequences |
+
+---
+
 ### D.1 Current state
 
 PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Twenty-four tables exist: the runner's `schema_migrations` plus every table named in `STACK.md` §5 — core event storage (T010), financial/sales/projection (T011), and gift-card/loyalty (T012). There is no seed data and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
@@ -2504,6 +2556,25 @@ No test was skipped: every worker test ran against a scratch PostgreSQL database
 
 No test was skipped: every sales test ran against a scratch PostgreSQL database, and the end-to-end check used a separate throw-away database that was dropped afterwards.
 
+### G.22 T020 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Test / command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Return after sale | integration | compensating posting and bucket move | `RETURN -500`, returns `500`, net `750` | PASS |
+| 2 | Return before sale | integration (two worker instances) | parked, then settled by the sale | `PENDING_DEPENDENCY` → `APPLIED`, dependency `RESOLVED`, parked batch `COMPLETED` | PASS |
+| 3 | Void before sale | integration | sale and reversal, net zero | `SALE 1250` + `VOID_REVERSAL -1250`, net `0`, aggregate `VOIDED` | PASS |
+| 4 | Return replay | integration (batch reset) | one posting and one increment | postings stay `SALE`, `RETURN`; returns `500` | PASS |
+| 5 | Over-return | integration | rejected, no posting | `REJECTED`/`OVER_RETURN`; totals unchanged | PASS |
+| 6 | Cumulative line caps | integration (2 of 2, then a third) | third rejected | first two applied, third `REJECTED`/`OVER_RETURN`, `FULLY_RETURNED` | PASS |
+| 7 | Second void | integration | rejected | `REJECTED`/`ALREADY_VOIDED`, one reversal | PASS |
+| 8 | Void after partial return | integration | quarantined, no posting | `QUARANTINED`/`SALE_PARTIALLY_RETURNED`, listed by the view | PASS |
+| 9 | Unknown sale line | integration | rejected | `REJECTED`/`UNKNOWN_SALE_LINE`, no posting | PASS |
+| 10 | Unresolved visibility | integration (view) | row with an age | `UNRESOLVED_DEPENDENCY`, `age_seconds > 0`; row disappears after resolution | PASS |
+| 11 | Full suite | `npm test` | all pass | `Test Files 30 passed (30)`, `Tests 243 passed (243)` | PASS |
+| 12 | Typecheck, lint, format, build | `npm run typecheck`, `lint`, `format:check`, `build` | exit 0 | all exit 0 | PASS |
+
+No test was skipped: every return/void test ran the real worker against a scratch PostgreSQL database and a later sale was processed by a fresh worker to model a restart. The process-level API + worker run was not repeated for T020; those integration tests exercise the same `BatchWorker` transaction path.
+
 ---
 
 ## H. Git development history
@@ -2534,6 +2605,7 @@ No test was skipped: every sales test ran against a scratch PostgreSQL database,
 | T017 idempotent batch ingestion | `chore/strict-typescript` | `Add idempotent batch ingestion API` (single commit) | `src/modules/ingestion/**`, `src/api/{ingestion-routes.ts,ingestion-routes.test.ts,app.ts,app.test.ts,terminal-auth.test.ts}`, `src/bootstrap/api.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T018 batch worker lifecycle | `chore/strict-typescript` | `Add database-backed batch worker` (single commit) | `src/workers/batch/**`, `src/bootstrap/worker.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T019 sale processing and postings | `chore/strict-typescript` | `Add sale processing and store-day postings` (single commit) | `src/modules/sales/**`, `src/harness/verification/**`, `migrations/20261204150000_*`, `src/main.ts`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T020 return/void corrections | `chore/strict-typescript` | `Add return and void corrections` (single commit) | `src/modules/sales/**`, `migrations/20261204160000_*`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -2561,6 +2633,8 @@ Push status: `chore/project-setup` (T001, T002) is pushed to origin after the ow
 |---|---|---|
 | Integration tests need a running PostgreSQL | Expected | They skip loudly when it is absent; `docker compose up -d postgres` is a prerequisite for a full local run |
 | Store-day totals exist only in the database | Expected | The read API (`/daily-totals`) arrives with T022; tests read the table directly |
+| A void after a partial return is quarantined | Expected | No residual-reversal policy is agreed; the event is visible in `v_operational_exceptions` |
+| Parked dependencies resolve only when the sale posts | Expected | A sale that fails permanently leaves its dependants visible in the view; T026-owned operator tooling does not exist yet |
 | One projection generation, created on demand | Expected | Rebuild, shadow generations and snapshots are T027/T028 |
 
 | Migration history table is created by the runner, not by a SQL file | Intentional | A fresh database must be migratable without a bootstrap special case; the table is documented in Section D |
@@ -2668,7 +2742,7 @@ Migrations need `DATABASE_URL`, `TERMINAL_TOKEN_SECRET` and `LEASE_HMAC_SECRET`.
 
 ### J.3 Not yet available
 
-Seeding, the POS simulator process, the full harness, the totals API, projection rebuild and reporting do not exist. The API and the sale-processing worker start as described above. Do not document or guess their commands until they are implemented and actually executed.
+Seeding, the POS simulator process, the full harness, the totals API, projection rebuild and reporting do not exist. The API and the sale/return/void worker start as described above. Do not document or guess their commands until they are implemented and actually executed.
 
 ---
 
@@ -2709,6 +2783,7 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T013 completed: added `Money`, canonical JSON/SHA-256, six versioned event schemas with refinements and payload hashing, the DST-safe business-day calendar, the 16 typed error codes and the HTTP error mapping; 54 tests, including the two production defects the tests found (BigInt in a refinement, DST window end). Corrected the stale status banner, Section A.1 and the outdated "no tests" claim in G.1. |
 | 2026-12-04 | T014 completed: added the simulator's terminal-local SQLite store (four versioned migrations, WAL/foreign-key/FULL-sync settings, a newer-schema guard, and the atomic local transaction + sequence + outbox write with retry identity); 9 tests. Fixed a real handle leak on a refused migration and an offset-sensitive lease check. Documented the local schema and its invariants in D.10, and recorded that the shared layer now has concrete primitives in `src/README.md`. |
 | 2026-12-04 | T014 tightened and T015 completed: a retry from another terminal or store is now rejected, and the lease expiry check rejects malformed timestamps that made `julianday` NULL. Added the offline uploader: online/offline mode, a batch identity and canonical payload hash persisted before the first send, event/byte bounds, bounded jittered backoff, and acknowledgement only after the transport confirmed durable acceptance; 12 new tests. Documented C.15, G.17 and the uploader contracts, and amended the D.10 lease row. |
+| 2026-12-04 | T020 completed: added return and void corrections — compensating `RETURN` and `VOID_REVERSAL` postings, per-line and aggregate over-return caps, a second-void rejection, quarantine for a void after a partial return, dependency parking and deterministic resolution when the sale posts, the `v_operational_exceptions` view, and shared ledger helpers; 15 tests. Documented C.20, G.22 and the two expected policy gaps. |
 | 2026-12-04 | T019 completed: added sale processing — stored-payload validation, idempotent aggregates and lines, immutable `SALE` postings with a committed per-store sequence, the on-demand active `STORE_DAY_TOTALS` generation and its upsert, a database trigger forbidding posting edits, the selectable worker role, and an independent totals oracle; 15 tests plus an end-to-end worker run. Documented C.19, G.21 and the remaining read API gap. |
 | 2026-12-04 | T018 completed: added the batch worker — `SKIP LOCKED` claiming, transaction-scoped processing, derived completion status, separate failure recording with an attempt bound and permanent failures, bounded poll loops, stop-and-drain shutdown, and a composition root with signal handling; 9 real-PostgreSQL tests. Documented C.18, G.20 and the remaining gap (T019 processor). |
 | 2026-12-04 | T017 completed: added the ingestion module and its three routes — validation before persistence, canonical server-side payload hash, atomic batch/event/state insertion, retry and conflict identity rules, store-scoped status and inspection — with 29 tests and an end-to-end HTTP verification against a throw-away database. Documented C.17, E.1, G.19 and the run commands. |
