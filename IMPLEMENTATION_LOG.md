@@ -1578,7 +1578,7 @@ Two failures are easy to miss without a real local database: a write that stores
 | `src/modules/simulator/infrastructure/local-migrations.ts` | Four ordered migrations, versions 1–4 |
 | `src/modules/simulator/infrastructure/local-database.ts` | WAL/FK/FULL-sync database, migration guard, immediate transaction helper |
 | `src/modules/simulator/infrastructure/local-event-store.ts` | `LocalEventDraft`, `recordEvent` |
-| `src/modules/simulator/infrastructure/local-event-store.test.ts` | 9 acceptance tests |
+| `src/modules/simulator/infrastructure/local-event-store.test.ts` | 10 acceptance tests |
 
 #### 5. Contracts
 
@@ -1591,7 +1591,7 @@ Migration guard: versions must be exactly 1..n in order; `PRAGMA user_version` r
 #### 6. Actual results
 
 - `npx vitest run src/modules/simulator` → 9 passed in 1 file.
-- `npm test` → `Test Files 16 passed (16)`, `Tests 144 passed (144)`: 100 unit and 44 real-PostgreSQL integration tests.
+- `npm test` → `Test Files 18 passed (18)`, `Tests 157 passed (157)`: 113 unit and 44 real-PostgreSQL integration tests.
 - `typecheck`, `lint`, `format:check`, `build` exit 0; `better-sqlite3` 13.2.0 and `@types/better-sqlite3` 9.6.0 are exact; `npm install-scripts ls` reports no unreviewed install scripts because the package ships its prebuilt binary.
 
 | Test | Proves |
