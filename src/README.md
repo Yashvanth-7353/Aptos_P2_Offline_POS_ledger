@@ -52,5 +52,7 @@ Each module grows the subdirectories it actually needs (`domain`, `application`,
 - Tests are colocated with the module they cover and end in `.test.ts`
   (`CONVENTIONS.md` §4). There is therefore no separate `tests/` tree; integration tests that
   need PostgreSQL live beside the code they exercise and use a real database.
+- Test-only helpers live in a `testing/` subdirectory (for example `shared/db/testing/`) and are
+  excluded from the production build by `tsconfig.build.json`. They are not part of the runtime.
 - `pos-simulator/` and `harness/` are separate top-level processes and appear when their phases
   start (Phase 3 and Phase 11).

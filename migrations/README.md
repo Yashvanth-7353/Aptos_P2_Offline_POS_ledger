@@ -25,5 +25,8 @@ Rules:
 - Schema DDL mirrors `STACK.md` §5. Any added column or index must be justified in
   `IMPLEMENTATION_LOG.md` and must not remove a documented invariant.
 
-The directory currently holds no migration files: the runner and its history table were added in
-T009, and the first schema migration arrives with T010 (stores and terminals).
+Applied migrations so far:
+
+| Version | File | Contents |
+|---|---|---|
+| `20261204120000` | `20261204120000_create_core_event_storage.sql` | Stores, terminals, ingestion batches, immutable POS events, processing state, event dependencies and their indexes (T010). |

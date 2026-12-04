@@ -36,13 +36,13 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 | Item | State |
 |---|---|
 | Current development phase | Phase 1 — Database foundation and schema |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009 |
-| Current task ID | None in progress. Next task is **T010** — Create the core POS event-storage schema |
-| Remaining major tasks | T010–T032 (Phases 1–10 of `TODO.md`) |
-| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml`; typecheck, build, lint, format and test checks all pass (45 tests); there is no HTTP server, worker, or simulator. |
-| Test status | Vitest; 45 tests in 6 files, all passing headlessly. 37 are unit tests; 8 are PostgreSQL integration tests (pool, transactions, health, migration apply-once, checksum immutability, migration rollback) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
-| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Schema contains only the runner-owned `schema_migrations` table; no domain table exists yet. |
-| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T009 and is pushed. Nothing is merged into `main`. |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010 |
+| Current task ID | None in progress. Next task is **T011** — Create the financial, sales and projection schema |
+| Remaining major tasks | T011–T032 (Phases 1–10 of `TODO.md`) |
+| Application run status | Not runnable as a service. PostgreSQL 18.7 runs from `compose.yaml` with the core schema applied; typecheck, build, lint, format and test checks all pass (57 tests); there is no HTTP server, worker, or simulator. |
+| Test status | Vitest; 57 tests in 7 files, all passing headlessly. 37 are unit tests; 20 are PostgreSQL integration tests (8 for the pool and migration runner, 12 for the core schema's constraints and indexes) that create and drop their own throw-away database. No concurrency, replay, or failure-injection tests yet. |
+| Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Seven tables exist: `schema_migrations` plus the six core event-storage tables from T010. No sales, financial, projection, gift-card or loyalty table yet. |
+| Version control | `main` at `f549777 Initial setup`; all task work is on `chore/strict-typescript`, which contains T003–T010 and is pushed. Nothing is merged into `main`. |
 | Known blockers | None for Phase 1. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -60,6 +60,7 @@ There is still no product code: no HTTP server, no worker, no POS simulator, and
 11. **PostgreSQL development datastore** (`compose.yaml`) — PostgreSQL 18.7 with the 18+ data layout, a named volume, an env-overridable credential set matching `.env.example`, a `pg_isready` health check, and a restart policy. Verified healthy and durable across a container restart and an image re-create.
 12. **One bounded database pool per process** (`src/shared/db/database.ts`, `src/bootstrap/database.ts`) — pool size, connection timeout, idle timeout and statement timeout are explicit; multi-step work runs on one `pg` client inside one transaction; a failed unit of work rolls back and rethrows the original error; health checks return a result instead of throwing; shutdown is idempotent.
 13. **Single timestamped SQL migration runner** (`src/shared/db/migrations.ts`, `src/bootstrap/migrate.ts`, `npm run db:migrate`) — validates and orders migration files, serialises concurrent runners with a session advisory lock, creates and uses `schema_migrations`, applies each pending file in its own transaction with its history row, refuses to run when an applied file's checksum changed, and reports what it applied versus what was already applied.
+14. **Core POS event-storage schema** (`migrations/20261204120000_create_core_event_storage.sql`) — stores, terminals, ingestion batches, immutable POS events, per-event processing state and durable return/void dependency rows, with foreign keys, per-terminal sequence uniqueness, allowed-state checks, non-negative amounts, and the three indexes plus two partial worker-claim indexes that ingestion and dependency lookup need. Enforced by 12 integration tests against real PostgreSQL.
 
 No product feature exists yet.
 
@@ -69,11 +70,11 @@ No product feature exists yet.
 |---|---|---|
 | None | — | — |
 
-Every task that has been started (T001–T009) is complete; nothing is half-implemented.
+Every task that has been started (T001–T010) is complete; nothing is half-implemented.
 
 ### A.4 Not yet implemented
 
-Everything the product requires: POS terminal simulator with durable SQLite outbox, batch ingestion API, duplicate/conflict idempotency, event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration, `README.md`, and `DESIGN.md`.
+Everything the product requires: POS terminal simulator with durable SQLite outbox, batch ingestion API, duplicate/conflict idempotency, event processing worker, sale/return/void aggregates and dependency resolution, business-day close and late adjustments, immutable financial postings, store-day totals projection, online gift-card redemption, offline gift-card leases/escrow and reconciliation, loyalty PN-counter and debt policy, projection rebuild/hashing/snapshots, the assessment harness, the optional explorer, Docker Compose orchestration beyond the PostgreSQL service, `README.md`, and `DESIGN.md`.
 
 ### A.5 Current execution reality
 
@@ -103,11 +104,11 @@ Aptos/P2
 ├── .env.example              Safe local placeholders (validated by the config schema) — IMPLEMENTED
 ├── compose.yaml              PostgreSQL 18.7 service, named volume, health check — IMPLEMENTED
 ├── eslint.config.js          Flat, type-aware ESLint config — IMPLEMENTED
-├── migrations/               Versioned SQL migrations (runner ready; first schema migration T010) — READY
+├── migrations/               Versioned SQL migrations (core schema applied; financial schema T011) — IMPLEMENTED
 ├── package.json              npm manifest: ESM, scripts, engines, exact devDependencies — IMPLEMENTED
 ├── package-lock.json         Lockfile v3 with the pinned toolchain — IMPLEMENTED (generated)
 ├── tsconfig.json             Strict compiler contract — IMPLEMENTED
-├── tsconfig.build.json       Production build (excludes tests) — IMPLEMENTED
+├── tsconfig.build.json       Production build (excludes tests and test-only helpers) — IMPLEMENTED
 ├── src/
 │   ├── README.md             Layer map, dependency rules, directory policy — IMPLEMENTED
 │   ├── api/                  HTTP adapter (README only until T032) — SKELETON
@@ -124,7 +125,9 @@ Aptos/P2
 │   │   │   ├── database.ts          Bounded pool, transactions, health, idempotent close — IMPLEMENTED
 │   │   │   ├── database.integration.test.ts  8 real-PostgreSQL tests — IMPLEMENTED
 │   │   │   ├── migrations.ts        Timestamped SQL runner and history table — IMPLEMENTED
-│   │   │   └── migrations.test.ts   8 discovery, naming and checksum tests — IMPLEMENTED
+│   │   │   ├── migrations.test.ts   8 discovery, naming and checksum tests — IMPLEMENTED
+│   │   │   ├── schema.integration.test.ts   12 core-schema constraint and index tests — IMPLEMENTED
+│   │   │   └── testing/scratch-database.ts  Test-only isolated database harness — IMPLEMENTED (excluded from build)
 │   │   ├── logging/
 │   │   │   ├── log-levels.ts         Log level vocabulary shared with config — IMPLEMENTED
 │   │   │   ├── logger.ts             Pino factory, redaction, request context — IMPLEMENTED
@@ -1126,38 +1129,186 @@ When no PostgreSQL is reachable, the integration suite prints the host/database 
 
 ---
 
+### C.10 T010 — Core POS event-storage schema
+
+**Status:** IMPLEMENTED and verified.
+
+#### 1. Feature name and purpose
+
+The first real schema: everything ingestion must persist before any business effect exists — stores, terminals, batches, the immutable event log, per-event processing state, and durable return/void dependencies.
+
+#### 2. Related Aptos requirement
+
+`STACK.md` §5.1 (stores and terminals), §5.2 (batches, immutable events, processing state, dependencies), §5.8 (batch/worker support indexes), §4 (identifiers, money units, timestamps), ADR-005/ADR-007 (immutable events, separate processing state), ADR-008 (explicit dependency resolution), and `TODO.md` T010.
+
+#### 3. Engineering problem being solved
+
+Ingestion must never accept an event that belongs to no registered terminal, must never store the same event identity twice, and must be able to store a return whose sale has not arrived. Each of those is a database invariant, not an application convention: if the schema allows it, one buggy code path creates permanent corruption in an append-only log.
+
+#### 4. Files created or modified
+
+| File | Change |
+|---|---|
+| `migrations/20261204120000_create_core_event_storage.sql` | New. The six tables, their constraints and indexes. |
+| `src/shared/db/schema.integration.test.ts` | New. 12 constraint and index tests against real PostgreSQL. |
+| `src/shared/db/testing/scratch-database.ts` | New. Test-only harness: reachability probe, isolated database creation, repository migration run, drop with `FORCE`. |
+| `src/shared/db/database.integration.test.ts` | Refactored onto the shared harness; the 8 pool/runner tests are unchanged in intent and assertions. |
+| `tsconfig.build.json` | Excludes `src/**/testing/**` so test-only helpers never reach `dist/`. |
+| `src/README.md` | Documents that `testing/` holds test-only helpers excluded from the build. |
+| `migrations/README.md` | Lists the applied core-schema migration. |
+| `TODO.md`, `IMPLEMENTATION_LOG.md` | T010 record, verification table, schema section. |
+
+#### 5. Responsibility of each file
+
+- The migration is the only definition of the core schema; it is immutable once applied.
+- The schema test asserts database behaviour (error codes, index presence), not SQL text.
+- The harness exists so each suite gets a disposable database; it is excluded from the production build because nothing at runtime may create or drop databases.
+
+#### 6. Complete execution flow
+
+1. `npm run db:migrate` loads pending files in timestamp order.
+2. The runner opens one transaction, executes the whole file (node-postgres uses the simple query protocol when no parameters are supplied, so multi-statement DDL is allowed), records the version and checksum, and commits.
+3. Any statement failure rolls back the entire file: no half-created schema and no history row.
+4. The second run finds the version recorded with a matching checksum and reports it under `alreadyApplied`.
+
+#### 7. Business rules and validation logic
+
+- `pos_events.event_id` is the global event identity; `UNIQUE (terminal_id, terminal_sequence)` prevents one terminal from reusing a sequence number.
+- `ingestion_batches.event_count > 0` and `pos_events.amount_minor >= 0` reject structurally invalid rows at the database boundary.
+- Every state column is a `CHECK` list, so a typo cannot create a new status that no worker understands.
+- `event_processing_state.event_id` is both primary key and foreign key: exactly one lifecycle row per accepted event, impossible without the event.
+- `event_dependencies` has a foreign key on the dependent event only. The prerequisite may legitimately be missing; resolution status, not referential integrity, records that fact.
+- Currency is `CHAR(3)` and nullable on an event (not every event type carries money); the type-specific payload validation is T013's job.
+
+#### 8. Database operations
+
+The migration creates `stores`, `terminals`, `ingestion_batches`, `pos_events`, `event_processing_state`, `event_dependencies`; three indexes on `pos_events`; one on `event_dependencies`; and two partial indexes (`idx_batches_ready`, `idx_event_state_pending`). No seed data and no runtime queries are added; the API that writes these tables arrives in T017.
+
+#### 9. Transaction boundaries
+
+The migration applies as one transaction (Section C.9). The schema itself defines the boundary the future ingestion transaction will use: batch row, event rows and initial processing-state rows in one commit, so a batch is durably accepted all-or-nothing.
+
+#### 10. Concurrency handling
+
+The schema prepares for concurrency without implementing it yet: the partial index on `status = 'ACCEPTED'` is what a future `FOR UPDATE SKIP LOCKED` claim will scan, and the unique constraints are what make two simultaneous duplicate uploads collapse to one durable record.
+
+#### 11. Error handling and failure recovery
+
+Constraint violations are surfaced as PostgreSQL SQLSTATEs (`23503` foreign key, `23505` unique, `23514` check). The API layer will map them to stable public errors in T017; the database tests assert the codes directly so a mapping cannot silently lose them.
+
+#### 12. Important edge cases
+
+| Edge case | Handling |
+|---|---|
+| Return arrives before its sale | `prerequisite_event_id` has no foreign key; the dependency row is storable as `UNRESOLVED` |
+| Same event ID uploaded twice | Primary key rejection; the ingestion path will compare payload hashes before inserting |
+| Terminal reuses a sequence for a different event | `UNIQUE (terminal_id, terminal_sequence)` rejection |
+| Event references an unregistered terminal or store | Foreign-key rejection |
+| Processing state for an unknown event | Foreign-key rejection |
+| Invalid batch/event/processing status | `CHECK` rejection |
+| Negative amount | `CHECK` rejection |
+| Duplicate dependency pair | Composite primary key rejection |
+| Migration re-run | Runner reports it as already applied; no DDL re-execution |
+
+#### 13. APIs or interfaces involved
+
+None at runtime yet. The tables are the interface that the T017 ingestion transaction and the T018 worker will use.
+
+#### 14. Tests written and what they verify
+
+`src/shared/db/schema.integration.test.ts` (12 tests): applies the real repository migration once and reports it as already applied on the next run; all six tables exist; a terminal for an unknown store, a batch for an unknown terminal, an event in an unknown batch, and processing state for an unknown event are all rejected with `23503`; duplicate event identity and reused terminal sequence are rejected with `23505`; a duplicate dependency pair is rejected with `23505`; an unresolved reference is still storable (proving the deliberate absent foreign key); unknown batch status, non-positive event count, unknown event type, negative amount and unknown processing status are rejected with `23514`; all six expected indexes exist and both worker indexes are partial.
+
+#### 15. Actual results
+
+- `npm run db:migrate` against the Compose database applied `20261204120000` in 58 ms; a second run logged `discovered: 1, applied: [], alreadyApplied: 1`, exit 0.
+- `\dt` lists `event_dependencies`, `event_processing_state`, `ingestion_batches`, `pos_events`, `schema_migrations`, `stores`, `terminals`.
+- Constraint inspection of `pos_events` shows the primary key, the three foreign keys, the terminal-sequence unique constraint, the event-type and amount checks, and the expected NOT NULL columns.
+- `npm test` → `Test Files 7 passed (7)`, `Tests 57 passed (57)`; the 20 database tests executed, none skipped.
+- `typecheck`, `lint`, `format:check`, `build` exit 0; `dist/` contains no `testing/` directory and no `*.test.js`.
+
+#### 16. Architectural decisions and reasons
+
+- **Schema in one migration for this task:** the six tables are one coherent capability and reference each other; splitting them would create migrations that cannot be applied independently anyway.
+- **Constraints in the database, not only in Zod schemas:** the event log is append-only, so a bad row is permanent; `CHECK`/`UNIQUE`/`FOREIGN KEY` are the last line of defence that no future code path can bypass.
+- **No `event_identities` table:** `STACK.md` §5.2 defers it until partitioned retention exists; adding it now would duplicate the primary key with no consumer.
+- **No foreign key on `prerequisite_event_id`:** it would make the required orphan-return state impossible to store.
+- **Partial indexes for the claim paths:** the worker scans a small pending set, not the whole history; the test asserts the `WHERE` clause so a future edit cannot silently make them full indexes.
+- **Test harness in `testing/`, excluded from the build:** disposable databases must never be creatable by the running application.
+- **Refactor of the existing integration test onto the harness:** the second suite needed the same 40 lines of database setup, and duplicating them would have produced two subtly different test environments.
+
+---
+
 ## D. Database implementation
 
 ### D.1 Current state
 
-There is **no database implementation**: no PostgreSQL service, no migration runner, no migration files, no schema, no seed data, and no queries. Nothing in `STACK.md` §5 has been created.
+PostgreSQL 18.7 runs from `compose.yaml`, and the single runner in `src/shared/db/migrations.ts` owns schema history. Seven tables exist: the runner's `schema_migrations` and the six core event-storage tables from T010. There is **no** sales, financial-posting, business-day, projection, gift-card, or loyalty table yet (T011/T012), no seed data, and no repository class: the only SQL issued by application code is the migration runner and the `SELECT 1` health probe.
 
-### D.2 Planned schema inventory (NOT created)
+### D.2 Runner-owned table: `schema_migrations`
 
-The following tables are specified in `STACK.md` §5 and do not exist. This table exists so that the schema section is not silently empty, and each row will move to an IMPLEMENTED subsection with its real DDL once its migration lands.
+```sql
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,          -- the 14-digit file prefix
+  name TEXT NOT NULL,                -- the file description, e.g. create_core_event_storage
+  checksum CHAR(64) NOT NULL,        -- SHA-256 of the LF-normalised file
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  execution_ms INTEGER NOT NULL CHECK (execution_ms >= 0),
+  applied_by TEXT NOT NULL DEFAULT current_user
+);
+```
+
+Created by the runner rather than by a migration so any empty database can be migrated. The checksum column is what makes an applied migration immutable (Section C.9).
+
+### D.3 Core event-storage tables (T010, migration `20261204120000`)
+
+| Table | Purpose | Constraints that matter |
+|---|---|---|
+| `stores` | Store identity, timezone, 02:00 cutoff, currency, status | PK `store_id`; `status IN ('ACTIVE','INACTIVE')` |
+| `terminals` | Terminal identity, owning store, token hash, status | PK `terminal_id`; FK `store_id`; `UNIQUE (terminal_id, store_id)`; `status IN ('ACTIVE','REVOKED')` |
+| `ingestion_batches` | Batch envelope identity, payload hash, lifecycle, retry count | PK `batch_id`; FKs to terminal and store; `UNIQUE (terminal_id, batch_id)`; `event_count > 0`; seven-state `CHECK` |
+| `pos_events` | Immutable accepted POS event log and global event identity | PK `event_id`; FKs to terminal, store, batch; `UNIQUE (terminal_id, terminal_sequence)`; six-value `event_type` check; `amount_minor >= 0`; `payload`/`payload_sha256` NOT NULL |
+| `event_processing_state` | Mutable lifecycle per event | PK + FK `event_id`; seven-state `CHECK`; `attempts >= 0` by NOT NULL default |
+| `event_dependencies` | Durable return/void → sale prerequisite rows | PK `(dependent_event_id, prerequisite_event_id)`; FK on the dependent event only; two-value type check; three-state status check |
+
+Indexes: `idx_pos_events_reference`, `idx_pos_events_store_occurred`, `idx_pos_events_batch`, `idx_event_dependencies_prerequisite`, plus two partial indexes for the worker claim path — `idx_batches_ready` on `status = 'ACCEPTED'` and `idx_event_state_pending` on the three pending states.
+
+Deliberate choices recorded in the migration itself:
+
+- **No separate `event_identities` table.** `pos_events` already provides global event identity (`event_id` PK) and per-terminal source order (`UNIQUE (terminal_id, terminal_sequence)`); `STACK.md` §5.2 only requires a separate table if payload identity must outlive partitioned event retention, which this non-partitioned assessment schema does not have.
+- **`reference_event_id` and `prerequisite_event_id` have no foreign key.** A return or void can arrive before the sale it references; a foreign key would make the parking state of ADR-008 unstorable. Dependency resolution, not the schema, decides when the reference is satisfied.
+- **`UNIQUE (terminal_id, batch_id)` looks redundant next to the `batch_id` primary key.** It is kept because `STACK.md` §5.2 defines it and it documents the retry identity a terminal owns.
+
+### D.4 Migration history
+
+| Version | File | Applied in | Notes |
+|---|---|---|---|
+| `20261204120000` | `20261204120000_create_core_event_storage.sql` | Local Compose database (58 ms) and every scratch test database | First real migration; adds the six core tables and their indexes. Re-running reports it as already applied. |
+
+### D.5 Planned schema inventory (NOT created)
 
 | Planned table | Purpose | TODO | Status |
 |---|---|---|---|
-| `stores`, `terminals` | Store timezone/cutoff/currency; terminal identity and token hash | T012 | NOT CREATED |
-| `ingestion_batches` | Batch envelope identity, payload hash, status lifecycle | T013 | NOT CREATED |
-| `pos_events` | Immutable accepted POS event log | T013 | NOT CREATED |
-| `event_processing_state` | Mutable lifecycle per event | T014 | NOT CREATED |
-| `event_dependencies` | Durable return/void → sale prerequisites | T014 | NOT CREATED |
-| `sale_aggregates`, `sale_line_aggregates` | Sale state, cumulative returns, void flags | T015 | NOT CREATED |
-| `financial_postings` | Immutable signed financial effects | T016 | NOT CREATED |
-| `business_days`, `business_day_close_records` | Open/CLOSING/CLOSED day state and immutable close reports | T016 | NOT CREATED |
-| `projection_generations`, `active_projection_generation`, `store_day_totals` | Read-model generations and totals | T017 | NOT CREATED |
-| `projection_partition_offsets`, `projection_snapshots` | Committed per-store sequence watermarks and snapshots | T017 | NOT CREATED |
-| `gift_cards`, `gift_card_leases`, `gift_card_redemptions`, `gift_card_ledger_entries` | Card balances, escrowed offline authority, redemptions, immutable card ledger | T018 | NOT CREATED |
-| `loyalty_operations`, `loyalty_counter_components`, `loyalty_balances` | PN-counter operations, per-replica components, merged balances | T019 | NOT CREATED |
+| `sale_aggregates`, `sale_line_aggregates` | Sale state, cumulative returns, void flags | T011 | NOT CREATED |
+| `financial_postings` | Immutable signed financial effects | T011 | NOT CREATED |
+| `business_days`, `business_day_close_records` | Open/CLOSING/CLOSED day state and immutable close reports | T011 | NOT CREATED |
+| `projection_generations`, `active_projection_generation`, `store_day_totals` | Read-model generations and totals | T011 | NOT CREATED |
+| `projection_partition_offsets`, `projection_snapshots` | Committed per-store sequence watermarks and snapshots | T011 | NOT CREATED |
+| `gift_cards`, `gift_card_leases`, `gift_card_redemptions`, `gift_card_ledger_entries` | Card balances, escrowed offline authority, redemptions, immutable card ledger | T012 | NOT CREATED |
+| `loyalty_operations`, `loyalty_counter_components`, `loyalty_balances` | PN-counter operations, per-replica components, merged balances | T012 | NOT CREATED |
 
-### D.3 Migration history
+### D.6 Enforced invariants and how
 
-None. The migration approach is not yet chosen concretely; `STACK.md` §1.1 prefers versioned plain SQL files with a small tested runner, and the choice will be recorded here when T011 implements it.
+| Invariant | Enforced by |
+|---|---|
+| An event cannot reference an unknown store, terminal, or batch | Foreign keys on `pos_events` and `ingestion_batches` |
+| A terminal cannot reuse a sequence number | `UNIQUE (terminal_id, terminal_sequence)` |
+| One durable record per event identity | `pos_events.event_id` primary key |
+| A dependency row cannot be duplicated | Primary key `(dependent_event_id, prerequisite_event_id)` |
+| Only defined batch, event, processing, dependency and status values are storable | `CHECK` constraints on every state column |
+| Amounts are non-negative integer minor units | `amount_minor BIGINT CHECK (amount_minor >= 0)` |
+| Processing state cannot exist without its event | `event_processing_state.event_id` primary key referencing `pos_events` |
 
-### D.4 Transactional invariants to be implemented (none active yet)
-
-`R <= max(B,0) + L` for gift-card leases, one effect per event identity, one void per sale, `returned <= sold`, closed-day immutability, and totals equal to the aggregation of postings. Each invariant will be documented here with the exact constraint or lock that enforces it once implemented.
+Still to be enforced by later tasks: gift-card escrow inequality, one void per sale, `returned <= sold`, closed-day immutability, and totals equal to the aggregation of postings. Each will be added here with its exact constraint or lock.
 
 ---
 
@@ -1367,6 +1518,32 @@ Environment: Windows, Git Bash, Node `v24.19.0`, npm `12.0.2`, Docker `29.7.2`, 
 
 No check in this table was inferred. The integration tests were not skipped: the suite would have printed a skip warning and the run would have reported 37 tests instead of 45.
 
+### G.12 T010 verification (executed 2026-12-04 on the development machine)
+
+| # | Check | Command | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| 1 | Migration applies to the development database | `npm run db:migrate` | applied 1 | `version: 20261204120000`, `executionMs: 58`, exit 0 | PASS |
+| 2 | Second run does not reapply it | `npm run db:migrate` | applied 0, already applied 1 | `applied: []`, `alreadyApplied: 1`, exit 0 | PASS |
+| 3 | All six core tables exist | `docker compose exec postgres psql -c '\dt'` | 6 tables + `schema_migrations` | seven rows listed | PASS |
+| 4 | Constraints present in the live database | `SELECT conname, contype FROM pg_constraint WHERE conrelid = 'pos_events'::regclass` | PK, 3 FKs, unique, 2 checks | `pos_events_pkey` (p), three `_fkey` (f), `pos_events_terminal_id_terminal_sequence_key` (u), `pos_events_event_type_check` and `pos_events_amount_minor_check` (c) | PASS |
+| 5 | Unknown store/terminal/batch/event rejected | integration tests | SQLSTATE `23503` | four rejections with `23503` | PASS |
+| 6 | Duplicate event identity and sequence reuse rejected | integration tests | SQLSTATE `23505` | both rejections with `23505` | PASS |
+| 7 | Duplicate dependency row rejected | integration test | SQLSTATE `23505` | rejection with `23505` | PASS |
+| 8 | Invalid states, event type, negative amount, zero event count rejected | integration tests | SQLSTATE `23514` | five rejections with `23514` | PASS |
+| 9 | Unresolved reference remains storable | integration test | insert succeeds | `reference_event_id` stored for a random sale id | PASS |
+| 10 | Required indexes exist | integration test on `pg_indexes` | six indexes | all six present; both worker indexes contain `WHERE` | PASS |
+| 11 | Full suite | `npm test` | all pass | `Test Files 7 passed (7)`, `Tests 57 passed (57)` | PASS |
+| 12 | Typecheck | `npm run typecheck` | exit 0 | exit 0 | PASS |
+| 13 | Lint | `npm run lint` | exit 0 | exit 0 | PASS |
+| 14 | Formatting | `npm run format:check` | exit 0 | exit 0 | PASS |
+| 15 | Build | `npm run build` | exit 0, no test or `testing/` output | exit 0; `find dist -path '*testing*' -o -name '*.test.js'` returned nothing | PASS |
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `Cannot find module '../../logging/logger.js'` in both integration suites | After moving imports onto the harness, the logger path was one directory too high and the sibling `database.js` imports were left at `../` | Corrected the specifiers to `../logging/logger.js`, `./database.js` and `./migrations.js`, then re-ran the suite (57 passing) |
+
+No test was skipped: the two database suites would have printed a skip warning and the suite total would have been 37.
+
 ---
 
 ## H. Git development history
@@ -1386,7 +1563,8 @@ No check in this table was inferred. The integration tests were not skipped: the
 | T006 source skeleton | `chore/strict-typescript` | `b60cc69 Add source directory skeleton` | `src/README.md`, `src/{api,bootstrap,modules,workers}/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T007 environment validation | `chore/strict-typescript` | `f139489 Add environment configuration validation` | `src/bootstrap/config/app-config.ts`, `app-config.test.ts`, `.env.example`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 | T008 structured logging | `chore/strict-typescript` | `Add structured application logging` (single commit) | `src/shared/logging/{log-levels.ts,logger.ts,logger.test.ts}`, `src/bootstrap/config/app-config.ts`, `package.json`, `package-lock.json`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
-| T009 PostgreSQL service, pool and migration runner | `chore/strict-typescript` | `Add PostgreSQL service and migration runner` (single commit) | `compose.yaml`, `src/shared/db/{database.ts,migrations.ts}` plus their tests, `src/bootstrap/{database.ts,migrate.ts,database.test.ts}`, `src/bootstrap/config/app-config.ts` and test, `.env.example`, `package.json`, `package-lock.json`, `migrations/README.md`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T009 PostgreSQL service, pool and migration runner | `chore/strict-typescript` | `Add PostgreSQL service and migration runner` (single commit, `b2c2ac8`) | `compose.yaml`, `src/shared/db/{database.ts,migrations.ts}` plus their tests, `src/bootstrap/{database.ts,migrate.ts,database.test.ts}`, `src/bootstrap/config/app-config.ts` and test, `.env.example`, `package.json`, `package-lock.json`, `migrations/README.md`, `src/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
+| T010 core event-storage schema | `chore/strict-typescript` | `Add core POS event-storage schema` (single commit) | `migrations/20261204120000_create_core_event_storage.sql`, `src/shared/db/schema.integration.test.ts`, `src/shared/db/testing/scratch-database.ts`, `src/shared/db/database.integration.test.ts`, `tsconfig.build.json`, `src/README.md`, `migrations/README.md`, `TODO.md`, `IMPLEMENTATION_LOG.md` | **No** — awaiting human review |
 
 Push status: `chore/project-setup` (T001, T002) is pushed to origin after the owner made the repository private. `chore/strict-typescript` is branched from it because `main` does not yet contain `package.json`; it is pushed once its checkpoints are committed. No force-push was used.
 
@@ -1532,3 +1710,4 @@ These terms are used in the project documents and above; they are defined here o
 | 2026-12-04 | T007 completed: added the Zod environment contract with camelCase frozen `AppConfig`, fail-fast `ConfigurationError`, `.env.example`, 12 unit tests, and the T007 record with fail-fast and example-file evidence. |
 | 2026-12-04 | T008 completed: added the shared Pino logger with JSON output, request/correlation child loggers, path-based redaction, 9 tests, and the T008 record including the typecheck-only defect that tests could not catch. |
 | 2026-12-04 | T009 completed: added the PostgreSQL 18.7 Compose service, the bounded pool with transactions/health/idempotent shutdown, the timestamped SQL runner with `schema_migrations`, an advisory lock and checksum immutability, the migration CLI, 21 new tests (8 against real PostgreSQL), and the T009 record with container, durability and CLI evidence. |
+| 2026-12-04 | T010 completed: added the core POS event-storage migration (stores, terminals, batches, immutable events, processing state, dependencies, indexes), the shared scratch-database harness, 12 schema constraint tests, and replaced the log's stale "no database" section with the implemented schema inventory and enforcement map. |
