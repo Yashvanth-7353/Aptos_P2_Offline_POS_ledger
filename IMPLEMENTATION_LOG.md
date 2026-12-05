@@ -23,7 +23,7 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **298 tests pass**, including 117 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **318 tests pass**, including 127 integration tests that ran against a real PostgreSQL server.
 
 Three process roles run: the API accepts terminal batches, the worker settles sale, return and void batches into aggregates, postings and store-day totals and resolves corrections that arrived before their sale, and `day-close` seals a store's business day at its local 02:00 boundary and turns later effects into adjustments. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/sales/*`, `modules/business-days/*`, `modules/stores/*`, `modules/simulator/*`, `workers/batch/*`, `main.ts`, `bootstrap/{api.ts,worker.ts,day-close.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
@@ -36,13 +36,13 @@ Three process roles run: the API accepts terminal batches, the worker settles sa
 | Item | State |
 |---|---|
 | Current development phase | Phase 5 — Business-day close, late adjustments and reporting |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022, T023 |
-| Current task ID | None in progress. Next task is **T024** — Implement globally bounded offline escrow allocation and signed leases |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022, T023, T024 |
+| Current task ID | None in progress. Next task is **T025** — Implement terminal-local offline spending and safe central lease reconciliation |
 | Remaining major tasks | T022–T032 (Phases 5–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 298 tests pass. |
-| Test status | Vitest; 298 tests in 38 files, all passing headlessly. 181 are unit tests, including 22 against throw-away SQLite files; 117 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency, 8 reporting, 8 gift-card redemption) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 318 tests pass. |
+| Test status | Vitest; 318 tests in 41 files, all passing headlessly. 191 are unit tests, including 22 against throw-away SQLite files; 127 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency, 8 reporting, 10 gift-card redemption, 8 gift-card lease) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables plus one view exist: `schema_migrations` plus every table in `STACK.md` §5, and six migrations are applied. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data. |
-| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`. T022 is committed locally on `feature/daily-totals-query-api`, branched from the T021 head. T023 is committed locally on `feature/gift-card-redemption`, branched from the T022 commit. Neither branch is pushed or merged. |
+| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`. T022 is committed locally on `feature/daily-totals-query-api`, branched from the T021 head. T023 is committed locally on `feature/gift-card-redemption`, branched from the T022 commit; a review-fix commit on that branch closes two T022/T023 findings. T024 is committed locally on `feature/offline-lease-allocation`, branched from the review fix. None of these branches is pushed or merged. |
 | Known blockers | None for Phase 5. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -2126,6 +2126,53 @@ A balance check followed by a separate debit lets two requests both pass the che
 | Failure | Cause | Resolution |
 |---|---|---|
 | `sequenceCounter is not defined` in the helper | Declared inside the `describe` callback, used by a module-level helper | Moved to module scope |
+| A pre-transaction amount check threw instead of rejecting | `redeem` was a non-async method returning a promise | Made `redeem` `async` so validation surfaces as a rejection |
+
+---
+
+### C.24 T024 — Globally bounded offline escrow and signed leases
+
+**Status:** IMPLEMENTED and verified. Terminal-local spending and reconciliation are T025.
+
+#### 1. Feature name and purpose
+
+Hand a terminal a bounded, signed right to spend offline, while guaranteeing that the sum of all such rights across every store never exceeds the card's positive balance plus its configured overdraft budget.
+
+#### 2. Related Aptos requirement
+
+`PROJECT.md` §7; `STACK.md` §5.6, §6.6 and §7.5; ADR-015 (locked policy); `TODO.md` T024.
+
+#### 3. Engineering problem being solved
+
+Independent per-store limits multiply the worst-case exposure. The allocator must serialise per card and check one global inequality, then sign a claim that binds every fact a terminal will later rely on. Concurrent allocation has to be correct across API replicas, so the control is a card row lock.
+
+#### 4. Files
+
+| File | Purpose |
+|---|---|
+| `src/modules/gift-cards/domain/lease-allocation.ts` | `R + requested <= max(B, 0) + L`, per-lease/per-terminal caps, TTL |
+| `src/modules/gift-cards/domain/lease-claim.ts` | Canonical claim, HMAC-SHA256 signing and verification |
+| `src/modules/gift-cards/application/gift-card-lease-repository.ts` | Allocation and verification port |
+| `src/modules/gift-cards/infrastructure/postgres-gift-card-lease-repository.ts` | Transactional allocator and claim verifier |
+| `src/modules/gift-cards/infrastructure/gift-card-lease.integration.test.ts` | 8 real-PostgreSQL tests |
+| `src/modules/gift-cards/domain/lease-allocation.test.ts`, `lease-claim.test.ts` | 10 unit tests |
+
+#### 5. Contracts
+
+**Allocation transaction.** Lock `gift_cards` `FOR UPDATE` → require an `ACTIVE` terminal in the requested store → lock that terminal row `FOR UPDATE` (so `MAX(fencing_epoch)+1` is monotonic per terminal) → sum `ACTIVE`/`RECONCILING` rights for the card (`R`) and for the terminal → assert the invariant and caps → insert an `ACTIVE` lease with `issued_at`, `expires_at = issued_at + 1h` and `token_hash = SHA-256(token)` → return the signed token. Card-then-terminal is the only lock order used here; online redemption takes only the card lock.
+
+**Claim.** `{version: 1, leaseId, cardId, storeId, terminalId, currencyCode, authorizedMinor, issuedAt, expiresAt, fencingEpoch}` signed as `base64url(canonicalJson(claim)) + '.' + base64url(HMAC-SHA256(payloadSegment))`. Verification checks the signature before parsing, validates the shape and timestamps, and rejects an expired token against the supplied clock.
+
+**Database verification.** `verifyClaim` loads the lease and requires `ACTIVE`/`RECONCILING`; `FENCED`, `CLOSED` or `QUARANTINED` is 409 `LEASE_ALREADY_CLOSED`. Card, store, terminal, currency, cap or fencing epoch differing from the stored row is 422 `LEASE_CLAIM_INVALID`, as is any signature, shape or expiry failure.
+
+**Policy.** `L` is `gift_cards.max_offline_overdraft_minor`. As ADR-015 records for its worked example, the same amount is the per-lease and per-terminal cap; total rights remain bounded by `max(B,0) + L`. Requests above a cap or the global budget return 409 `INSUFFICIENT_OFFLINE_AUTHORITY` (the per-lease cap is a 400 `VALIDATION_ERROR`).
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/gift-cards` → 33 passed in 5 files (18 real PostgreSQL).
+- `npm test` → 318 passed in 41 files (127 real-PostgreSQL integration tests).
+- `typecheck`, `lint`, `format:check`, `build` → exit 0.
+- The worked example: `B = 3000`, `L = 2500`, two `2500` leases issued (`R = 5000 <= 5500`), the third refused; five concurrent `2500` requests produced exactly two leases and `R = 5000`. A 2500 lease left 500 online spendable, so a 1000 redemption failed with `INSUFFICIENT_BALANCE` and 500 succeeded. Modified, expired, fenced and stale-epoch tokens all failed verification; the stored row held the SHA-256 token hash, never the token.
 
 ---
 

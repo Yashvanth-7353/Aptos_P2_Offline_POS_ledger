@@ -22,6 +22,7 @@ export const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<AppErrorCode, number>> =
   INSUFFICIENT_BALANCE: 409,
   INSUFFICIENT_OFFLINE_AUTHORITY: 409,
   LEASE_ALREADY_CLOSED: 409,
+  LEASE_CLAIM_INVALID: 422,
   // Not strictly an HTTP error: it is normally a processing state. 409 is used when a caller asks
   // for an effect that is still waiting on its prerequisite.
   DEPENDENCY_PENDING: 409,
