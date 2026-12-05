@@ -347,7 +347,17 @@ describeWithDatabase('close and posting concurrency', () => {
       await gate.promise;
     });
 
-    await entered.promise;
+    // Bounded: if the holder never locks the row the test fails instead of hanging until the hook
+    // timeout, which would hide whether the close skipped the batch.
+    await Promise.race([
+      entered.promise,
+      new Promise((_resolve, reject) =>
+        setTimeout(
+          () => reject(new Error('the holder never claimed the batch within 5s')),
+          5_000,
+        ),
+      ),
+    ]);
 
     // The close must not skip the claimed batch: it has to know the outcome before it seals.
     const closePromise = replicaCloser.close({
@@ -382,19 +392,6 @@ describeWithDatabase('close and posting concurrency', () => {
   });
 
   it('never loses or double-posts an event that races a close, repeatedly', async () => {
-    // The clock is real and advances while the loop runs. A day that closes late by more than one
-    // day would push its received-before-cutoff batch into the next day, so the loop is skipped
-    // when the iteration's own close time has passed the window that started the previous day.
-    const closedAt = new Date();
-    const days = [4, 6, 8].filter((day) => {
-      const windowEnd = new Date(
-        `2026-12-0${day}T07:00:00Z`,
-      );
-
-      return windowEnd.getTime() >= closedAt.getTime() + 60_000;
-    });
-
-    for (const day of days) {
     // Each iteration closes one day whose only batch is the racing sale; the other days in the
     // loop are never closed, so every iteration starts from a clean pair of days.
     for (const day of [4, 6, 8]) {

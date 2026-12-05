@@ -552,7 +552,6 @@ describeWithDatabase('business-day close', () => {
     expect(await batchStatus(command.batchId)).toBe('ACCEPTED');
     expect(await postingsFor(sale.eventId)).toEqual([]);
 
-
     const closed = await closer.close({
       storeId: STORE_ID,
       businessDay: '2026-12-04',
