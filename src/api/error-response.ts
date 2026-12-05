@@ -14,11 +14,15 @@ export const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<AppErrorCode, number>> =
   TERMINAL_NOT_AUTHORIZED_FOR_STORE: 403,
   BATCH_NOT_FOUND: 404,
   EVENT_NOT_FOUND: 404,
+  STORE_NOT_FOUND: 404,
+  BUSINESS_DAY_NOT_FOUND: 404,
+  GIFT_CARD_NOT_FOUND: 404,
   BATCH_ID_CONFLICT: 409,
   EVENT_ID_PAYLOAD_CONFLICT: 409,
   INSUFFICIENT_BALANCE: 409,
   INSUFFICIENT_OFFLINE_AUTHORITY: 409,
   LEASE_ALREADY_CLOSED: 409,
+  LEASE_CLAIM_INVALID: 422,
   // Not strictly an HTTP error: it is normally a processing state. 409 is used when a caller asks
   // for an effect that is still waiting on its prerequisite.
   DEPENDENCY_PENDING: 409,

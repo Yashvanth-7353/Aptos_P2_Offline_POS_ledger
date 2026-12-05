@@ -47,6 +47,28 @@ export function businessDayOf(
   return isoDate;
 }
 
+/**
+ * Move a business-day key by whole days.
+ *
+ * Pure date arithmetic in UTC: a business-day key names a local date, and adding days to a date is
+ * not a timezone operation. Using a zoned `DateTime` here would reintroduce the DST gap the window
+ * calculation deliberately handles.
+ */
+export function shiftBusinessDay(businessDay: string, days: number): string {
+  if (!BUSINESS_DAY_PATTERN.test(businessDay)) {
+    throw new AppError('VALIDATION_ERROR', 'businessDay must be a YYYY-MM-DD date');
+  }
+
+  const shifted = DateTime.fromISO(businessDay, { zone: 'utc' }).plus({ days });
+  const isoDate = shifted.toISODate();
+
+  if (!shifted.isValid || isoDate === null) {
+    throw new AppError('VALIDATION_ERROR', `Could not shift business day ${businessDay}`);
+  }
+
+  return isoDate;
+}
+
 /** The concrete UTC instants that bound one store-local business day. */
 export function businessDayWindow(
   businessDay: string,

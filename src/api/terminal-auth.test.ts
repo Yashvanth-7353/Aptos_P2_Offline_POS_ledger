@@ -23,6 +23,10 @@ function createApp(authenticate: (token: string) => Promise<AuthenticatedTermina
       batchMaxEvents: 10,
       batchMaxBytes: 4_096,
     },
+    reporting: {
+      getDailyTotals: () => Promise.reject(new Error('reporting is not used in this suite')),
+      listAdjustments: () => Promise.reject(new Error('reporting is not used in this suite')),
+    },
   });
 
   app.get(

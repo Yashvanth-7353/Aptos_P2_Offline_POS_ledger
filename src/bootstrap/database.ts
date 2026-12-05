@@ -17,7 +17,7 @@ const CONNECTION_TIMEOUT_MS = 5_000;
 /** Return idle sessions to the server instead of holding them for the life of the process. */
 const IDLE_TIMEOUT_MS = 30_000;
 
-export type ProcessRole = 'api' | 'worker' | 'simulator' | 'migrate';
+export type ProcessRole = 'api' | 'worker' | 'day-close' | 'simulator' | 'migrate';
 
 /** Map validated configuration onto pool settings; `application_name` identifies the role in `pg_stat_activity`. */
 export function databaseSettingsFrom(

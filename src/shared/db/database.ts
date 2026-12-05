@@ -114,6 +114,36 @@ export class Database {
     });
   }
 
+  /**
+   * Run read-only `work` inside one `REPEATABLE READ` transaction.
+   *
+   * A multi-query report must not observe one statement before a batch commits and the next after
+   * it: it either sees the complete batch or none of it (`STACK.md` §7.3). Read-only is enforced by
+   * the server, so a reporting path cannot accidentally write.
+   */
+  async withReadSnapshot<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.withConnection(async (client) => {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+
+      try {
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          this.#logger.error(
+            { err: rollbackError },
+            'failed to roll back read-only PostgreSQL snapshot; original error preserved',
+          );
+        }
+
+        throw error;
+      }
+    });
+  }
+
   /** Readiness probe: verifies the process can actually reach the database. */
   async checkHealth(): Promise<DatabaseHealth> {
     const startedAt = performance.now();

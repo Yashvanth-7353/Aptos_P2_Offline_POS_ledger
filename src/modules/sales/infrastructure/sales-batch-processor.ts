@@ -16,6 +16,10 @@ import {
   parseVoidFacts,
   type ReturnFacts,
 } from '../domain/return-void-payload.js';
+import {
+  lockStoreLedger,
+  resolvePostingDay,
+} from '../../business-days/infrastructure/business-day-ledger.js';
 import { appendPosting, applyProjection, loadStore, type StoreClock } from './sales-ledger.js';
 
 /**
@@ -70,6 +74,9 @@ interface DependencyRow {
 export class SalesBatchProcessor implements BatchProcessor {
   async process(batch: ClaimedBatch, client: PoolClient): Promise<BatchProcessingResult> {
     const store = await loadStore(client, batch.storeId);
+    // The per-store ledger lock is always the first lock in a posting or closing transaction, so
+    // postings and a concurrent close are totally ordered for this store (T021).
+    await lockStoreLedger(client, batch.storeId);
     const eventUpdates: EventStateUpdate[] = [];
 
     // Phase 1: sales, and any parked dependants that were waiting for them.
@@ -80,15 +87,15 @@ export class SalesBatchProcessor implements BatchProcessor {
 
       const postingBusinessDay = await postSale(client, batch, event, store);
       eventUpdates.push({ eventId: event.eventId, status: 'APPLIED', postingBusinessDay });
-      await resolveDependants(client, batch.storeId, event.eventId);
+      await resolveDependants(client, batch.storeId, event.eventId, store);
     }
 
     // Phase 2: returns and voids, in the batch's own order. Sales in this batch already exist.
     for (const event of batch.events) {
       if (event.eventType === 'return') {
-        eventUpdates.push(await handleReturn(client, event, batch.storeId));
+        eventUpdates.push(await handleReturn(client, event, batch.storeId, store));
       } else if (event.eventType === 'void') {
-        eventUpdates.push(await handleVoid(client, event, batch.storeId));
+        eventUpdates.push(await handleVoid(client, event, batch.storeId, store));
       }
     }
 
@@ -114,7 +121,7 @@ async function postSale(
 
   if (existing !== undefined) {
     assertSameSale(existing, facts, batch.storeId);
-    return ensureSalePosting(client, event, existing);
+    return ensureSalePosting(client, event, existing, store);
   }
 
   const inserted = await client.query<SaleAggregateRow>(
@@ -155,55 +162,69 @@ async function postSale(
     );
   }
 
-  return ensureSalePosting(client, event, aggregate);
+  return ensureSalePosting(client, event, aggregate, store);
 }
 
 async function ensureSalePosting(
   client: PoolClient,
   event: ClaimedEvent,
   sale: SaleAggregateRow,
+  store: StoreClock,
 ): Promise<string> {
-  const existing = await postingDay(client, event.eventId, SALE_LINE_KEY, 'SALE');
+  const existing = await findPostingForLine(client, event.eventId, SALE_LINE_KEY);
 
   if (existing !== undefined) {
-    return existing;
+    return existing.postingBusinessDay;
   }
 
-  const postingBusinessDay = sale.original_business_day;
+  // An open original day takes the sale directly; a closed one sends it to the next open day as an
+  // adjustment that still references the day the sale happened (`STACK.md` §5.4).
+  const target = await resolvePostingDay(client, {
+    storeId: sale.store_id,
+    originalBusinessDay: sale.original_business_day,
+    store,
+  });
+  const postingType = target.isAdjustment ? 'LATE_ADJUSTMENT' : 'SALE';
+  const category = target.isAdjustment ? 'ADJUSTMENTS' : 'SALES';
 
   await appendPosting(client, {
     sourceEventId: event.eventId,
     postingLineKey: SALE_LINE_KEY,
-    postingType: 'SALE',
-    category: 'SALES',
+    postingType,
+    category,
     signedAmountMinor: sale.sale_amount_minor,
     storeId: sale.store_id,
     originalBusinessDay: sale.original_business_day,
-    postingBusinessDay,
+    postingBusinessDay: target.businessDay,
     currencyCode: sale.currency_code,
   });
 
   await applyProjection(client, {
     storeId: sale.store_id,
-    businessDay: postingBusinessDay,
+    businessDay: target.businessDay,
     currencyCode: sale.currency_code,
-    category: 'SALES',
+    category,
     magnitudeMinor: sale.sale_amount_minor,
   });
 
-  return postingBusinessDay;
+  return target.businessDay;
 }
 
 async function handleReturn(
   client: PoolClient,
   event: ClaimedEvent,
   storeId: string,
+  store: StoreClock,
 ): Promise<EventStateUpdate> {
   const facts = returnFacts(event);
-  const existing = await postingDay(client, event.eventId, RETURN_LINE_KEY, 'RETURN');
+  const existing = await findPostingForLine(client, event.eventId, RETURN_LINE_KEY);
 
   if (existing !== undefined) {
-    return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay: existing };
+    return {
+      eventId: event.eventId,
+      status: 'APPLIED',
+      postingBusinessDay: existing.postingBusinessDay,
+    };
   }
 
   const sale = await lockSale(client, facts.saleEventId);
@@ -217,7 +238,7 @@ async function handleReturn(
     };
   }
 
-  return settleReturn(client, event, facts, sale, storeId);
+  return settleReturn(client, event, facts, sale, storeId, store);
 }
 
 async function settleReturn(
@@ -226,6 +247,7 @@ async function settleReturn(
   facts: ReturnFacts,
   sale: SaleAggregateRow,
   storeId: string,
+  store: StoreClock,
 ): Promise<EventStateUpdate> {
   const rejection = validateSaleForCorrection(sale, storeId, requiredCurrency(event));
 
@@ -264,18 +286,31 @@ async function settleReturn(
     return rejected(event.eventId, 'OVER_RETURN');
   }
 
-  const postingBusinessDay = sale.original_business_day;
+  // The reversal belongs to the day the sale was reported. If that day is already closed, the
+  // correction posts to the next open day as a negative adjustment linked to the sale's posting.
+  const target = await resolvePostingDay(client, {
+    storeId: sale.store_id,
+    originalBusinessDay: sale.original_business_day,
+    store,
+  });
+  const postingType = target.isAdjustment ? 'LATE_ADJUSTMENT' : 'RETURN';
+  const category = target.isAdjustment ? 'ADJUSTMENTS' : 'RETURNS';
+  const signedAmountMinor = `-${facts.amountMinor}`;
+  const referencePostingId = target.isAdjustment
+    ? await salePostingId(client, sale.sale_event_id)
+    : undefined;
 
   await appendPosting(client, {
     sourceEventId: event.eventId,
     postingLineKey: RETURN_LINE_KEY,
-    postingType: 'RETURN',
-    category: 'RETURNS',
-    signedAmountMinor: `-${facts.amountMinor}`,
+    postingType,
+    category,
+    signedAmountMinor,
     storeId: sale.store_id,
     originalBusinessDay: sale.original_business_day,
-    postingBusinessDay,
+    postingBusinessDay: target.businessDay,
     currencyCode: sale.currency_code,
+    ...(referencePostingId === undefined ? {} : { referencePostingId }),
   });
 
   for (const line of facts.lines) {
@@ -302,27 +337,32 @@ async function settleReturn(
 
   await applyProjection(client, {
     storeId: sale.store_id,
-    businessDay: postingBusinessDay,
+    businessDay: target.businessDay,
     currencyCode: sale.currency_code,
-    category: 'RETURNS',
-    magnitudeMinor: facts.amountMinor,
+    category,
+    magnitudeMinor: target.isAdjustment ? signedAmountMinor : facts.amountMinor,
   });
 
   await markDependencyResolved(client, event.eventId, facts.saleEventId);
 
-  return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay };
+  return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay: target.businessDay };
 }
 
 async function handleVoid(
   client: PoolClient,
   event: ClaimedEvent,
   storeId: string,
+  store: StoreClock,
 ): Promise<EventStateUpdate> {
   const facts = voidFacts(event);
-  const existing = await postingDay(client, event.eventId, VOID_LINE_KEY, 'VOID_REVERSAL');
+  const existing = await findPostingForLine(client, event.eventId, VOID_LINE_KEY);
 
   if (existing !== undefined) {
-    return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay: existing };
+    return {
+      eventId: event.eventId,
+      status: 'APPLIED',
+      postingBusinessDay: existing.postingBusinessDay,
+    };
   }
 
   const sale = await lockSale(client, facts.saleEventId);
@@ -336,7 +376,7 @@ async function handleVoid(
     };
   }
 
-  return settleVoid(client, event, facts.saleEventId, sale, storeId);
+  return settleVoid(client, event, facts.saleEventId, sale, storeId, store);
 }
 
 async function settleVoid(
@@ -345,6 +385,7 @@ async function settleVoid(
   saleEventId: string,
   sale: SaleAggregateRow,
   storeId: string,
+  store: StoreClock,
 ): Promise<EventStateUpdate> {
   const rejection = validateSaleForCorrection(sale, storeId, requiredCurrency(event));
 
@@ -367,18 +408,29 @@ async function settleVoid(
   }
 
   const reversalMinor = BigInt(sale.sale_amount_minor) - BigInt(sale.returned_amount_minor);
-  const postingBusinessDay = sale.original_business_day;
+  const target = await resolvePostingDay(client, {
+    storeId: sale.store_id,
+    originalBusinessDay: sale.original_business_day,
+    store,
+  });
+  const postingType = target.isAdjustment ? 'LATE_ADJUSTMENT' : 'VOID_REVERSAL';
+  const category = target.isAdjustment ? 'ADJUSTMENTS' : 'VOIDS';
+  const signedAmountMinor = `-${reversalMinor.toString()}`;
+  const referencePostingId = target.isAdjustment
+    ? await salePostingId(client, sale.sale_event_id)
+    : undefined;
 
   await appendPosting(client, {
     sourceEventId: event.eventId,
     postingLineKey: VOID_LINE_KEY,
-    postingType: 'VOID_REVERSAL',
-    category: 'VOIDS',
-    signedAmountMinor: `-${reversalMinor.toString()}`,
+    postingType,
+    category,
+    signedAmountMinor,
     storeId: sale.store_id,
     originalBusinessDay: sale.original_business_day,
-    postingBusinessDay,
+    postingBusinessDay: target.businessDay,
     currencyCode: sale.currency_code,
+    ...(referencePostingId === undefined ? {} : { referencePostingId }),
   });
 
   await client.query(
@@ -390,15 +442,15 @@ async function settleVoid(
 
   await applyProjection(client, {
     storeId: sale.store_id,
-    businessDay: postingBusinessDay,
+    businessDay: target.businessDay,
     currencyCode: sale.currency_code,
-    category: 'VOIDS',
-    magnitudeMinor: reversalMinor.toString(),
+    category,
+    magnitudeMinor: target.isAdjustment ? signedAmountMinor : reversalMinor.toString(),
   });
 
   await markDependencyResolved(client, event.eventId, saleEventId);
 
-  return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay };
+  return { eventId: event.eventId, status: 'APPLIED', postingBusinessDay: target.businessDay };
 }
 
 /**
@@ -411,6 +463,7 @@ async function resolveDependants(
   client: PoolClient,
   storeId: string,
   saleEventId: string,
+  store: StoreClock,
 ): Promise<void> {
   const result = await client.query<DependencyRow>(
     `SELECT dependency.dependent_event_id, dependency.dependency_type,
@@ -437,9 +490,9 @@ async function resolveDependants(
 
     try {
       if (row.event_type === 'return') {
-        outcome = await settleReturn(client, event, returnFacts(event), sale, storeId);
+        outcome = await settleReturn(client, event, returnFacts(event), sale, storeId, store);
       } else if (row.event_type === 'void') {
-        outcome = await settleVoid(client, event, saleEventId, sale, storeId);
+        outcome = await settleVoid(client, event, saleEventId, sale, storeId, store);
       } else {
         outcome = rejected(event.eventId, 'REFERENCE_NOT_A_SALE');
       }
@@ -603,20 +656,39 @@ async function lockLines(
   return result.rows;
 }
 
-async function postingDay(
+interface PostingRow {
+  readonly posting_id: string;
+  readonly postingBusinessDay: string;
+}
+
+/**
+ * Find the posting an event already produced, ignoring the posting type.
+ *
+ * The type is deliberately not part of the lookup: the same effect may be `SALE`/`RETURN` or a
+ * `LATE_ADJUSTMENT` depending on whether its day was open, and a replay must never re-decide that
+ * and append a second row. One line key per event has exactly one posting.
+ */
+async function findPostingForLine(
   client: PoolClient,
   sourceEventId: string,
   lineKey: string,
-  postingType: string,
-): Promise<string | undefined> {
-  const result = await client.query<{ posting_business_day: string }>(
-    `SELECT posting_business_day::text AS posting_business_day
+): Promise<PostingRow | undefined> {
+  const result = await client.query<PostingRow>(
+    `SELECT posting_id, posting_business_day::text AS "postingBusinessDay"
        FROM financial_postings
-      WHERE source_event_id = $1 AND posting_line_key = $2 AND posting_type = $3`,
-    [sourceEventId, lineKey, postingType],
+      WHERE source_event_id = $1 AND posting_line_key = $2
+      LIMIT 1`,
+    [sourceEventId, lineKey],
   );
 
-  return result.rows[0]?.posting_business_day;
+  return result.rows[0];
+}
+
+/** The sale's own posting, used as the reference of a late correction. */
+async function salePostingId(client: PoolClient, saleEventId: string): Promise<string | undefined> {
+  const posting = await findPostingForLine(client, saleEventId, SALE_LINE_KEY);
+
+  return posting?.posting_id;
 }
 
 function validateSaleForCorrection(

@@ -35,6 +35,23 @@ export interface BatchWorkerOptions {
   readonly sleep?: (milliseconds: number) => Promise<void>;
 }
 
+/**
+ * Narrows which batch a worker may claim.
+ *
+ * The business-day close uses this to drain one store's backlog in receipt order and to *wait* for a
+ * batch another worker already claimed instead of skipping it (`STACK.md` §7.4).
+ */
+export interface BatchClaimOptions {
+  readonly storeId?: string;
+  /** Only batches durably received before this instant (a business day's cutoff). */
+  readonly receivedBefore?: Date;
+  /**
+   * `skip` (the default) is `FOR UPDATE SKIP LOCKED`: never wait behind another claim.
+   * `wait` is `FOR UPDATE`: block until an in-flight claim settles, so its outcome is known.
+   */
+  readonly lockMode?: 'skip' | 'wait';
+}
+
 export type WorkOutcome =
   | { readonly kind: 'IDLE' }
   | {
@@ -137,10 +154,10 @@ export class BatchWorker {
    * Returns `IDLE` when nothing is claimable. A claim is never held while idle: the row lock lives
    * only inside the transaction that processes the batch.
    */
-  async processNextBatch(): Promise<WorkOutcome> {
+  async processNextBatch(options: BatchClaimOptions = {}): Promise<WorkOutcome> {
     try {
       return await this.#database.withTransaction(async (client) => {
-        const batch = await claimBatch(client);
+        const batch = await claimBatch(client, options);
 
         if (batch === undefined) {
           return { kind: 'IDLE' };
@@ -296,14 +313,22 @@ export class BatchWorker {
   }
 }
 
-async function claimBatch(client: PoolClient): Promise<ClaimedBatchRow | undefined> {
+async function claimBatch(
+  client: PoolClient,
+  options: BatchClaimOptions,
+): Promise<ClaimedBatchRow | undefined> {
+  // The lock clause is a fixed fragment, never user input. `wait` is what lets a day close know the
+  // outcome of a batch another worker is already processing.
+  const lockClause = options.lockMode === 'wait' ? 'FOR UPDATE' : 'FOR UPDATE SKIP LOCKED';
   const result = await client.query<ClaimedBatchRow>(
     `WITH candidate AS (
        SELECT batch_id
          FROM ingestion_batches
         WHERE status IN ('ACCEPTED', 'FAILED_RETRYABLE')
+          AND ($1::text IS NULL OR store_id = $1)
+          AND ($2::timestamptz IS NULL OR received_at < $2)
         ORDER BY received_at, batch_id
-          FOR UPDATE SKIP LOCKED
+          ${lockClause}
         LIMIT 1
      )
      UPDATE ingestion_batches AS batch
@@ -315,6 +340,7 @@ async function claimBatch(client: PoolClient): Promise<ClaimedBatchRow | undefin
       WHERE batch.batch_id = candidate.batch_id
       RETURNING batch.batch_id, batch.terminal_id, batch.store_id,
                 batch.event_count, batch.attempt_count`,
+    [options.storeId ?? null, options.receivedBefore ?? null],
   );
 
   return result.rows[0];

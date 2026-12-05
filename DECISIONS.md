@@ -459,6 +459,28 @@
 
 ---
 
+## ADR-022 — Drain a store's accepted backlog before sealing its business day
+
+**Status:** LOCKED  
+**Context:** ADR-010 requires the close to coordinate with posting workers and to account for every batch durably received before the close cutoff. The first T021 implementation sealed the day without draining: it recorded accepted-but-unprocessed batches in the close snapshot and let their events post as adjustments on the next open day. That kept the close short, but it turned revenue the store had already delivered before the cutoff into an adjustment, so the day's report understated what the store actually sold that day and the "adjustment" column absorbed worker backlog.
+
+**Decision:** A close drains the store's accepted backlog before it seals.
+
+- The closer loops: claim the oldest `ACCEPTED`/`FAILED_RETRYABLE` batch for that store with `received_at < closes_at` using `FOR UPDATE` (not `SKIP LOCKED`), process it through the normal batch processor in its own transaction, and repeat until nothing claimable remains (bounded at 1,000 batches per close).
+- It then seals in a separate transaction. Sealing re-counts the backlog under the store ledger lock and refuses to seal while any qualifying batch remains (`BacklogNotDrainedError`); the closer drains again and retries, up to three attempts, and otherwise fails as a retryable business-rule error so the scheduler tries later.
+
+**Why:**
+
+- An event durably received before the cutoff belongs to that business day. Draining makes the report match the rule instead of moving delivered revenue forward.
+- `FOR UPDATE` waits for a batch another worker already claimed, so the close cannot seal while an in-flight batch's effects are still uncommitted. `SKIP LOCKED` would skip exactly that batch and silently push its events into an adjustment.
+- Reusing the batch worker keeps claiming, idempotent replay, event-state writes and the attempt bound in one place. A poison batch exhausts its attempts and becomes `FAILED_FINAL` instead of blocking the close forever.
+- The re-check at seal time closes the window between the last drain and the seal (a batch accepted while the drain was finishing). It takes no batch lock, so the close cannot form a lock cycle with a worker or a drain, both of which lock the batch row first and the store ledger second.
+- Adjustments keep their meaning: they represent events that genuinely arrived after the cutoff, not events the close failed to process.
+
+**Consequences:** A close can take longer and can wait on an in-flight claim, which is the intended behaviour; lock/statement timeouts make a stuck close fail retryably. Each drained batch commits on its own, so a crash loses at most the batch in flight. The close record's `undrainedBatches` snapshot is now always `0`, which is evidence the invariant held rather than a backlog report. `closeInTransaction` is the sealing step only and refuses an undrained day, so callers that compose their own transaction must drain first. Failures of a drained batch follow normal worker policy (retry, then `FAILED_FINAL`), and the day closes with those events absent rather than with them misfiled as adjustments.
+
+---
+
 ## Pending decisions that are deliberately not agent-owned
 
 The following may be refined only with human approval and documented evidence:

@@ -93,6 +93,10 @@ function appWith(repository: IngestionRepository, batchMaxBytes = 4_096) {
     authenticator: { authenticate: () => Promise.resolve(TERMINAL) },
     database: { checkHealth: () => Promise.resolve({ ok: true, latencyMs: 1 }) },
     ingestion: { repository, batchMaxEvents: 10, batchMaxBytes },
+    reporting: {
+      getDailyTotals: () => Promise.reject(new Error('reporting is not used in this suite')),
+      listAdjustments: () => Promise.reject(new Error('reporting is not used in this suite')),
+    },
   });
 }
 
