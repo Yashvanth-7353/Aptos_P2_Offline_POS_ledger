@@ -117,6 +117,11 @@ export class LocalEventStore {
     });
   }
 
+  /** Whether this terminal already recorded the event (used to make offline spending idempotent). */
+  hasEvent(eventId: string): boolean {
+    return this.#findTransaction(eventId) !== undefined;
+  }
+
   /** A retry must reproduce the original record; different content under the same ID is a conflict. */
   #rebuildExisting(
     eventDraft: Omit<LocalEventDraft, 'terminalId' | 'storeId'>,

@@ -183,13 +183,13 @@ describe('LocalEventStore', () => {
   });
 
   it('applies every migration to a fresh database exactly once', () => {
-    expect(userVersion()).toBe(4);
+    expect(userVersion()).toBe(5);
 
     database.close();
     database = new LocalDatabase({ path: databasePath() });
     store = new LocalEventStore(database);
 
-    expect(userVersion()).toBe(4);
+    expect(userVersion()).toBe(5);
 
     const tables = database.connection
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -197,6 +197,8 @@ describe('LocalEventStore', () => {
 
     expect(tables.map((table) => table.name).sort()).toEqual([
       'event_outbox',
+      'local_loyalty_components',
+      'local_loyalty_operations',
       'local_transactions',
       'offline_leases',
       'terminal_sequence',
