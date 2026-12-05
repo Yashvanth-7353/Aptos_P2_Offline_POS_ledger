@@ -2067,7 +2067,7 @@ A report reads several tables (day status, active generation, watermark, totals,
 
 #### 6. Actual results
 
-- `npx vitest run src/modules/reporting src/api` → 53 passed in 8 files (13 reporting tests among them).
+- `npx vitest run src/modules/reporting src/api` → 53 passed in 8 files (17 new reporting tests among them: 5 unit, 4 HTTP contract, 8 integration).
 - `npm test` → 285 passed in 36 files (109 real-PostgreSQL integration tests).
 - `typecheck`, `lint`, `format:check`, `build` → exit 0.
 - The integration suite proves: sealed totals 1250 with status `CLOSED`, generation and watermark `3`; an open day reporting `adjustments = -50`, `net = -50`; a zero `EUR` bucket; `BUSINESS_DAY_NOT_FOUND` / `STORE_NOT_FOUND`; both adjustments traceable in sequence order with the late return referencing the sale posting; `limit=1` paging with `nextCursor = 2` then `3`; reason and currency filters; the planner choosing `idx_financial_postings_adjustments` under `enable_seqscan = off`; and an uncommitted posting plus its totals delta invisible before commit and visible after it.
@@ -2118,10 +2118,10 @@ A balance check followed by a separate debit lets two requests both pass the che
 
 #### 6. Actual results
 
-- `npx vitest run src/modules/gift-cards` → 13 passed in 2 files (8 real PostgreSQL).
+- `npx vitest run src/modules/gift-cards` → 15 passed in 2 files (10 real PostgreSQL).
 - `npm test` → 298 passed in 38 files (117 real-PostgreSQL integration tests).
 - `typecheck`, `lint`, `format:check`, `build` → exit 0.
-- Two `2000` redemptions on a `3000` card, run concurrently through separate pool connections, produced exactly one success and one `INSUFFICIENT_BALANCE`, a closing balance of `1000`, one redemption row and one `−2000` ledger entry. An identical retry returned `duplicate: true` with the balance unchanged; a changed amount under the same event conflicted; a `2500` active lease left `500` spendable, refusing `2000` and allowing `500`.
+- Two `2000` redemptions on a `3000` card, run concurrently through separate pool connections, produced exactly one success and one `INSUFFICIENT_BALANCE`, a closing balance of `1000`, one redemption row and one `−2000` ledger entry. An identical retry returned `duplicate: true` with the balance unchanged; a changed amount under the same event conflicted; a command naming another terminal than the stored event conflicted; a non-positive amount was a validation error; a `2500` active lease left `500` spendable, refusing `2000` and allowing `500`.
 
 | Failure | Cause | Resolution |
 |---|---|---|

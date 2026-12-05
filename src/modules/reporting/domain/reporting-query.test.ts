@@ -14,7 +14,16 @@ describe('reporting query validation', () => {
     expect(parseBusinessDay('2026-12-04')).toBe('2026-12-04');
     expect(parseBusinessDay('2024-02-29')).toBe('2024-02-29');
 
-    for (const value of ['2026-02-30', '2026-13-01', '2026-00-10', '2026-12-4', '04-12-2026', '']) {
+    for (const value of [
+      '2026-02-30',
+      '2026-13-01',
+      '2026-00-10',
+      '2026-12-4',
+      '04-12-2026',
+      '',
+      // Year 0 does not exist in PostgreSQL; it must be a validation error, not a 500.
+      '0000-01-01',
+    ]) {
       expect(() => parseBusinessDay(value)).toThrowError(/businessDay/);
     }
 

@@ -67,7 +67,9 @@ export function parseBusinessDay(value: unknown): string {
   const month = Number(match[2]);
   const day = Number(match[3]);
 
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+  // PostgreSQL has no year 0 (it would be 1 BC), so accepting it would turn a bad filter into a
+  // database error and a 500 instead of a stable 400.
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
     throw invalidFilter('businessDay', 'businessDay is not a real calendar date');
   }
 

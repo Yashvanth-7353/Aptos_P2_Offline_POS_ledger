@@ -124,6 +124,32 @@ describeGiftCard('online gift-card redemption', () => {
     expect(await ledgerDeltas(scratch, cardId)).toEqual(['-2000']);
   });
 
+  it('rejects a command whose terminal disagrees with the stored event', async () => {
+    const cardId = 'CARD-TERMINAL';
+    const eventId = await createEvent(scratch, cardId, 1000);
+    await createCard(scratch, cardId, 3000);
+
+    await expect(
+      repository.redeem({ ...command(eventId, cardId, 1000), terminalId: 'TERMINAL-OTHER' }),
+    ).rejects.toSatisfy(isCode('EVENT_ID_PAYLOAD_CONFLICT'));
+
+    expect(await cardBalance(scratch, cardId)).toBe('3000');
+    expect(await redemptionCount(scratch, cardId)).toBe(0);
+  });
+
+  it('rejects a non-positive amount before touching the database', async () => {
+    const cardId = 'CARD-ZERO';
+    const eventId = await createEvent(scratch, cardId, '0');
+    await createCard(scratch, cardId, 3000);
+
+    await expect(repository.redeem(command(eventId, cardId, 0))).rejects.toSatisfy(
+      isCode('VALIDATION_ERROR'),
+    );
+
+    expect(await cardBalance(scratch, cardId)).toBe('3000');
+    expect(await redemptionCount(scratch, cardId)).toBe(0);
+  });
+
   it('lets exactly one of two simultaneous $20 redemptions spend a $30 card', async () => {
     const cardId = 'CARD-RACE';
     const firstEvent = await createEvent(scratch, cardId, 2000);
@@ -265,7 +291,7 @@ async function createCard(
 async function createEvent(
   scratch: ScratchDatabase,
   cardId: string,
-  amountMinor: number,
+  amountMinor: number | string,
   currencyCode = 'USD',
 ): Promise<string> {
   sequenceCounter += 1;

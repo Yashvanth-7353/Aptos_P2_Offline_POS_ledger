@@ -6,6 +6,7 @@ import type { Database } from '../../../shared/db/database.js';
 import { AppError } from '../../../shared/errors/app-error.js';
 import {
   assertOnlineRedemptionAllowed,
+  assertPositiveRedemptionAmount,
   type GiftCardStatus,
 } from '../domain/gift-card-redemption.js';
 import type {
@@ -33,6 +34,7 @@ interface CardRow {
 
 interface EventRow {
   readonly event_type: string;
+  readonly terminal_id: string;
   readonly store_id: string;
   readonly gift_card_id: string | null;
   readonly currency_code: string | null;
@@ -56,7 +58,10 @@ export class PostgresGiftCardRedemptionRepository implements GiftCardRedemptionR
     this.#database = database;
   }
 
-  redeem(command: OnlineRedemptionCommand): Promise<OnlineRedemptionReceipt> {
+  async redeem(command: OnlineRedemptionCommand): Promise<OnlineRedemptionReceipt> {
+    // A non-positive amount is malformed input, not a payload conflict; reject it before any read.
+    assertPositiveRedemptionAmount(command.amountMinor);
+
     return this.#database.withTransaction(async (client) => {
       const card = await lockCard(client, command.cardId);
       await assertSourceEvent(client, command);
@@ -170,7 +175,8 @@ async function assertSourceEvent(
   command: OnlineRedemptionCommand,
 ): Promise<void> {
   const result = await client.query<EventRow>(
-    `SELECT event_type, store_id, gift_card_id, currency_code, amount_minor::text AS amount_minor
+    `SELECT event_type, terminal_id, store_id, gift_card_id, currency_code,
+            amount_minor::text AS amount_minor
        FROM pos_events
       WHERE event_id = $1`,
     [command.redemptionEventId],
@@ -186,6 +192,7 @@ async function assertSourceEvent(
 
   const matches =
     event.event_type === 'giftcard_redeem' &&
+    event.terminal_id === command.terminalId &&
     event.store_id === command.storeId &&
     event.gift_card_id === command.cardId &&
     event.currency_code === command.currencyCode &&
