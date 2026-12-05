@@ -9,15 +9,14 @@ import {
   runRepositoryMigrations,
   type ScratchDatabase,
 } from '../../../shared/db/testing/scratch-database.js';
-import type { LoyaltyOperation } from '../domain/pn-counter.js';
 import { PostgresLoyaltyRepository } from './postgres-loyalty-repository.js';
 
 /**
  * Loyalty PN-counter convergence against real PostgreSQL (T026).
  *
- * Proven here: the 500 - 300 - 300 example reaches -100 regardless of upload order; a replayed
- * operation does not change the result; a later 150 earning leaves 50 spendable; and the stored
- * balance matches the component maximum merge rather than an addition of deltas.
+ * Proven here: the merge derives every field from the stored event payload, the 500 - 300 - 300
+ * example reaches -100 regardless of upload order, a replayed operation does not change the
+ * result, and a later 150 earning leaves 50 spendable.
  */
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
@@ -62,6 +61,7 @@ describeLoyalty('loyalty convergence', () => {
     const result = await repository.mergeOperation(ops[2]);
 
     expect(result).toMatchObject({
+      customerId,
       earnedTotal: '500',
       burnedTotal: '600',
       balancePoints: '-100',
@@ -76,11 +76,40 @@ describeLoyalty('loyalty convergence', () => {
     const customerId = 'CUSTOMER-REVERSED';
     const ops = await threeOperations(scratch, customerId);
 
-    for (const operation of [...ops].reverse()) {
-      await repository.mergeOperation(operation);
+    for (const operationEventId of [...ops].reverse()) {
+      await repository.mergeOperation(operationEventId);
     }
 
     expect((await repository.getBalance(customerId)).balancePoints).toBe('-100');
+  });
+
+  it('derives customer, replica, points and component from the stored payload', async () => {
+    const customerId = 'CUSTOMER-DERIVED';
+    const eventId = await createEvent(scratch, customerId, 'replica-stored', 'EARN', 500, 500);
+
+    const result = await repository.mergeOperation(eventId);
+    const stored = await scratch.database.pool.query<{
+      customer_id: string;
+      replica_id: string;
+      operation_type: string;
+      points: string;
+      cumulative_component_after: string;
+    }>(
+      `SELECT customer_id, replica_id, operation_type, points,
+              cumulative_component_after::text AS cumulative_component_after
+         FROM loyalty_operations
+        WHERE operation_event_id = $1`,
+      [eventId],
+    );
+
+    expect(result).toMatchObject({ customerId, earnedTotal: '500', balancePoints: '500' });
+    expect(stored.rows[0]).toEqual({
+      customer_id: customerId,
+      replica_id: 'replica-stored',
+      operation_type: 'EARN',
+      points: '500',
+      cumulative_component_after: '500',
+    });
   });
 
   it('does not change the balance when an operation is replayed', async () => {
@@ -100,11 +129,11 @@ describeLoyalty('loyalty convergence', () => {
     const customerId = 'CUSTOMER-RECOVERY';
     const ops = await threeOperations(scratch, customerId);
 
-    for (const operation of ops) {
-      await repository.mergeOperation(operation);
+    for (const operationEventId of ops) {
+      await repository.mergeOperation(operationEventId);
     }
 
-    const later = await createOperation(scratch, customerId, 'replica-d', 'EARN', 150, 150);
+    const later = await createEvent(scratch, customerId, 'replica-d', 'EARN', 150, 150);
     const result = await repository.mergeOperation(later);
 
     expect(result).toMatchObject({
@@ -114,6 +143,28 @@ describeLoyalty('loyalty convergence', () => {
       hasDebt: false,
       spendablePoints: '50',
     });
+  });
+
+  it('refuses an event that is not a loyalty operation', async () => {
+    const eventId = await createEvent(
+      scratch,
+      'CUSTOMER-SALE',
+      'replica-a',
+      'EARN',
+      10,
+      10,
+      'sale',
+    );
+
+    await expect(repository.mergeOperation(eventId)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+  });
+
+  it('reports an unknown event as not found', async () => {
+    await expect(
+      repository.mergeOperation('018f0000-0000-7000-8000-000000009999'),
+    ).rejects.toMatchObject({ code: 'EVENT_NOT_FOUND' });
   });
 
   it('reports zero for a customer with no operations', async () => {
@@ -132,25 +183,27 @@ describeLoyalty('loyalty convergence', () => {
 async function threeOperations(
   scratch: ScratchDatabase,
   customerId: string,
-): Promise<[LoyaltyOperation, LoyaltyOperation, LoyaltyOperation]> {
-  const earn = await createOperation(scratch, customerId, 'replica-a', 'EARN', 500, 500);
-  const burnOne = await createOperation(scratch, customerId, 'replica-b', 'BURN', 300, 300);
-  const burnTwo = await createOperation(scratch, customerId, 'replica-c', 'BURN', 300, 300);
-
-  return [earn, burnOne, burnTwo];
+): Promise<[string, string, string]> {
+  return [
+    await createEvent(scratch, customerId, 'replica-a', 'EARN', 500, 500),
+    await createEvent(scratch, customerId, 'replica-b', 'BURN', 300, 300),
+    await createEvent(scratch, customerId, 'replica-c', 'BURN', 300, 300),
+  ];
 }
 
-async function createOperation(
+async function createEvent(
   scratch: ScratchDatabase,
   customerId: string,
   replicaId: string,
   type: 'EARN' | 'BURN',
   points: number,
   cumulativeComponentAfter: number,
-): Promise<LoyaltyOperation> {
+  eventTypeOverride?: string,
+): Promise<string> {
   sequenceCounter += 1;
   eventCounter += 1;
   const eventId = `018f0000-0000-7000-8000-${String(1100 + eventCounter).padStart(12, '0')}`;
+  const eventType = eventTypeOverride ?? (type === 'EARN' ? 'loyalty_earn' : 'loyalty_burn');
   const payload = {
     replicaId,
     points: String(points),
@@ -170,7 +223,7 @@ async function createOperation(
         STORE_ID,
         BATCH_ID,
         String(sequenceCounter),
-        type === 'EARN' ? 'loyalty_earn' : 'loyalty_burn',
+        eventType,
         customerId,
         JSON.stringify(payload),
         'c'.repeat(64),
@@ -182,14 +235,7 @@ async function createOperation(
     );
   });
 
-  return {
-    operationEventId: eventId,
-    customerId,
-    replicaId,
-    type,
-    points: BigInt(points),
-    cumulativeComponentAfter: BigInt(cumulativeComponentAfter),
-  };
+  return eventId;
 }
 
 async function seed(scratch: ScratchDatabase): Promise<void> {

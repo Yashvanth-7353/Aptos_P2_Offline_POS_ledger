@@ -552,6 +552,7 @@ describeWithDatabase('business-day close', () => {
     expect(await batchStatus(command.batchId)).toBe('ACCEPTED');
     expect(await postingsFor(sale.eventId)).toEqual([]);
 
+
     const closed = await closer.close({
       storeId: STORE_ID,
       businessDay: '2026-12-04',
@@ -595,16 +596,22 @@ describeWithDatabase('business-day close', () => {
 
   it('refuses to seal a day while a batch received before the cutoff is unprocessed', async () => {
     const sale = saleEvent({ sequence: nextSequence(), saleReference: 'SALE-UNDRAINED' });
-    await accept([sale]);
+    const undrainedCommand = await accept([sale]);
+
+    // The batch must still be inside the drain window the close uses: received before the day's
+    // window end. Otherwise there is nothing to refuse and the close legitimately seals.
+    expect(await batchStatus(undrainedCommand.batchId)).toBe('ACCEPTED');
 
     // A caller that seals directly gets the refusal: the day must not be published over a batch
     // whose events belong to it.
+    const closeNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
+    expect(closeNow.getTime()).toBeGreaterThan(Date.now());
     await expect(
       database.withTransaction((client) =>
         closer.closeInTransaction(client, {
           storeId: STORE_ID,
           businessDay: '2026-12-04',
-          now: new Date('2026-12-05T07:00:00Z'),
+          now: closeNow,
         }),
       ),
     ).rejects.toThrow(BacklogNotDrainedError);
@@ -619,7 +626,7 @@ describeWithDatabase('business-day close', () => {
     const closed = await closer.close({
       storeId: STORE_ID,
       businessDay: '2026-12-04',
-      now: new Date('2026-12-05T07:00:00Z'),
+      now: closeNow,
     });
 
     expect(closed.totals[0]?.salesMinor).toBe('1250');

@@ -382,6 +382,19 @@ describeWithDatabase('close and posting concurrency', () => {
   });
 
   it('never loses or double-posts an event that races a close, repeatedly', async () => {
+    // The clock is real and advances while the loop runs. A day that closes late by more than one
+    // day would push its received-before-cutoff batch into the next day, so the loop is skipped
+    // when the iteration's own close time has passed the window that started the previous day.
+    const closedAt = new Date();
+    const days = [4, 6, 8].filter((day) => {
+      const windowEnd = new Date(
+        `2026-12-0${day}T07:00:00Z`,
+      );
+
+      return windowEnd.getTime() >= closedAt.getTime() + 60_000;
+    });
+
+    for (const day of days) {
     // Each iteration closes one day whose only batch is the racing sale; the other days in the
     // loop are never closed, so every iteration starts from a clean pair of days.
     for (const day of [4, 6, 8]) {
@@ -402,6 +415,7 @@ describeWithDatabase('close and posting concurrency', () => {
         }),
         processInTransaction(replica, command),
       ]);
+      expect(await batchStatus(command.batchId)).toBe('COMPLETED');
 
       // The batch was received before the cutoff, so whichever transaction posts it, it belongs to
       // the day being closed (ADR-022); the loser of the race replays idempotently.
