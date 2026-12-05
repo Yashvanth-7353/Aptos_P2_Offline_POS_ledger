@@ -98,4 +98,27 @@ export const LOCAL_MIGRATIONS: readonly LocalMigration[] = [
         ON offline_leases (terminal_id, status);
     `,
   },
+  {
+    version: 5,
+    name: 'create_local_loyalty',
+    sql: `
+      CREATE TABLE local_loyalty_components (
+        customer_id TEXT NOT NULL,
+        replica_id TEXT NOT NULL,
+        earned_component TEXT NOT NULL DEFAULT '0',
+        burned_component TEXT NOT NULL DEFAULT '0',
+        PRIMARY KEY (customer_id, replica_id)
+      );
+
+      CREATE TABLE local_loyalty_operations (
+        operation_event_id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL,
+        replica_id TEXT NOT NULL,
+        operation_type TEXT NOT NULL CHECK (operation_type IN ('EARN','BURN')),
+        points TEXT NOT NULL,
+        cumulative_component_after TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

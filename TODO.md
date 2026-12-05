@@ -88,7 +88,8 @@
 
 ## Phase 7 — Loyalty convergence
 
-- [ ] **T026 — Implement the loyalty PN-counter end to end.** Implement a pure PN-counter with per-replica earned/burned components, component-wise maximum merge and balance calculation; persist terminal-local operations/components in SQLite; ingest unique central operations and merge without blind addition; implement the documented negative-balance/debt policy. **Done when:** merge is commutative, associative and idempotent under unit/property tests; the 500 − 300 − 300 example converges to −100 in either store upload order; duplicate event/state merges do not change the result; a later +150 earning leaves 50 spendable points under the documented policy.
+- [x] **T026 — Implement the loyalty PN-counter end to end.** Implement a pure PN-counter with per-replica earned/burned components, component-wise maximum merge and balance calculation; persist terminal-local operations/components in SQLite; ingest unique central operations and merge without blind addition; implement the documented negative-balance/debt policy. **Done when:** merge is commutative, associative and idempotent under unit/property tests; the 500 − 300 − 300 example converges to −100 in either store upload order; duplicate event/state merges do not change the result; a later +150 earning leaves 50 spendable points under the documented policy.
+  - **Evidence (2026-12-05, `feature/loyalty-pn-counter`):** `src/modules/loyalty/domain/pn-counter.ts` holds per-replica `(earned, burned)` components and merges by component-wise maximum, so replay and reordering converge; balance is `sum(earned) − sum(burned)`, a negative balance is debt, and only a positive balance is spendable. Terminal SQLite migration 5 adds `local_loyalty_components` and `local_loyalty_operations`; `LocalLoyaltyStore.recordOperation` writes the operation and the replica's advanced component in one transaction and a replayed operation ID changes nothing. `PostgresLoyaltyRepository.mergeOperation` inserts the operation once (`ON CONFLICT DO NOTHING`), advances one side with `GREATEST`, recomputes totals from the components and upserts `loyalty_balances`, so reordered and duplicate uploads give the same result. 14 new tests (5 domain, 4 SQLite, 5 real PostgreSQL): 500 − 300 − 300 reaches −100 with nothing spendable in any order, a replay leaves the balance unchanged, and a later 150 earning leaves 50 spendable. Full suite 344 tests in 46 files (138 real-PostgreSQL integration); typecheck, lint, format:check and build exit 0. No HTTP route or runnable simulator process yet.
 
 ## Phase 8 — Deterministic projections, rebuild and snapshots
 
@@ -290,6 +291,19 @@ Next task ID: T026 — Implement the loyalty PN-counter end to end (not started)
 Files changed: src/modules/simulator/{infrastructure/local-lease-store.ts,application/offline-lease-spender.ts,application/offline-lease-spender.test.ts,infrastructure/local-event-store.ts}, src/modules/gift-cards/{application/lease-reconciliation-repository.ts,infrastructure/postgres-lease-reconciliation-repository.ts,infrastructure/lease-reconciliation.integration.test.ts}, TODO.md, IMPLEMENTATION_LOG.md.
 IMPLEMENTATION_LOG.md updated: yes
 Human review/approval needed: yes — review the T025 commit before any merge into main.
+```
+
+```text
+Date: 2026-12-05
+Current branch: feature/loyalty-pn-counter (from the T025 commit)
+Tasks completed: T026 — Implement the loyalty PN-counter end to end.
+Commit(s) and push status: one commit, "Add the loyalty PN-counter", local only and not pushed. main was not modified or merged.
+Tests/commands run and results: npx vitest run src/modules/simulator src/modules/loyalty -> 42 passed in 7 files (5 real PostgreSQL); npm test -> 344 passed in 46 files (138 real-PostgreSQL integration); typecheck, lint, format:check and build exit 0.
+Known failures or blockers: none for T026. Fixed during the task: a private-method typo (`getBalanceInternal`), two migration-count assertions (4 to 5 and the table list) and three unnecessary non-null assertions. Design notes: `loyalty_operations` references the ingested event, so the merge assumes the event was stored first; there is no HTTP route or runnable simulator process yet. The local Compose database was not migrated for this task (the terminal tables are local SQLite only). The assessment deadline remains an unconfirmed human decision.
+Next task ID: T027 — Implement deterministic totals hashing and safe shadow-generation rebuild (not started).
+Files changed: src/modules/loyalty/{domain/pn-counter.ts,domain/pn-counter.test.ts,application/loyalty-repository.ts,infrastructure/postgres-loyalty-repository.ts,infrastructure/loyalty.integration.test.ts}, src/modules/simulator/{infrastructure/local-loyalty-store.ts,infrastructure/local-loyalty-store.test.ts,infrastructure/local-migrations.ts,infrastructure/local-event-store.test.ts}
+IMPLEMENTATION_LOG.md updated: yes
+Human review/approval needed: yes — review the T026 commit before any merge into main.
 ```
 
 ---
