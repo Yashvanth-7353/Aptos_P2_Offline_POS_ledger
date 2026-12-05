@@ -1,6 +1,7 @@
 import { buildApp } from '../api/app.js';
 import { PostgresTerminalAuthenticator } from '../api/terminal-authenticator.js';
 import { PostgresIngestionRepository } from '../modules/ingestion/infrastructure/postgres-ingestion-repository.js';
+import { PostgresReportingRepository } from '../modules/reporting/infrastructure/postgres-reporting-repository.js';
 import { createLogger } from '../shared/logging/logger.js';
 import { loadConfig } from './config/app-config.js';
 import { openDatabase } from './database.js';
@@ -18,6 +19,7 @@ export async function startApi(): Promise<void> {
   const database = openDatabase(config, logger, 'api');
   const authenticator = new PostgresTerminalAuthenticator(database);
   const ingestion = new PostgresIngestionRepository(database);
+  const reporting = new PostgresReportingRepository(database);
   const app = buildApp({
     logger,
     database,
@@ -27,6 +29,7 @@ export async function startApi(): Promise<void> {
       batchMaxEvents: config.batchMaxEvents,
       batchMaxBytes: config.batchMaxBytes,
     },
+    reporting,
   });
 
   let shuttingDown = false;

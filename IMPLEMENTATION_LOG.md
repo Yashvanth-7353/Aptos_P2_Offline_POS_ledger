@@ -23,7 +23,7 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **268 tests pass**, including 101 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **285 tests pass**, including 109 integration tests that ran against a real PostgreSQL server.
 
 Three process roles run: the API accepts terminal batches, the worker settles sale, return and void batches into aggregates, postings and store-day totals and resolves corrections that arrived before their sale, and `day-close` seals a store's business day at its local 02:00 boundary and turns later effects into adjustments. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/sales/*`, `modules/business-days/*`, `modules/stores/*`, `modules/simulator/*`, `workers/batch/*`, `main.ts`, `bootstrap/{api.ts,worker.ts,day-close.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
@@ -36,13 +36,13 @@ Three process roles run: the API accepts terminal batches, the worker settles sa
 | Item | State |
 |---|---|
 | Current development phase | Phase 5 — Business-day close, late adjustments and reporting |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021 |
-| Current task ID | None in progress. Next task is **T022** — Implement daily totals and adjustment query APIs |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022 |
+| Current task ID | None in progress. Next task is **T023** — Implement exact online gift-card redemption |
 | Remaining major tasks | T022–T032 (Phases 5–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 268 tests pass. |
-| Test status | Vitest; 268 tests in 33 files, all passing headlessly. 167 are unit tests, including 22 against throw-away SQLite files; 101 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 285 tests pass. |
+| Test status | Vitest; 285 tests in 36 files, all passing headlessly. 176 are unit tests, including 22 against throw-away SQLite files; 109 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency, 8 reporting) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables plus one view exist: `schema_migrations` plus every table in `STACK.md` §5, and six migrations are applied. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data. |
-| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`; it is not merged. |
+| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`. T022 is committed locally on `feature/daily-totals-query-api`, branched from the T021 head, and is not pushed. Neither branch is merged. |
 | Known blockers | None for Phase 5. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -2019,6 +2019,63 @@ Closing and posting race. If a close reads totals while a posting is still writi
 |---|---|---|
 | `no-unsafe-assignment` / `no-unsafe-return` in the new test file | `pool.query` without a row type returns `any` | Every helper declares its row interface and passes it as the generic |
 | A race assertion read `posting?.day ?? '' > businessDay` | `??` binds looser than `>`, so the comparison was part of the fallback | Parenthesised the comparison |
+
+---
+
+### C.22 T022 — Daily totals and adjustment query APIs
+
+**Status:** IMPLEMENTED and verified. Gift-card redemption is T023.
+
+#### 1. Feature name and purpose
+
+Answer finance's two questions from one consistent snapshot: what did a store/day/currency trade, and where did every later adjustment come from?
+
+#### 2. Related Aptos requirement
+
+`PROJECT.md` §7.4; `STACK.md` §6.4–§6.5 (endpoint contracts), §7.3 (a report never sees half a batch), §5.4 (bucket semantics); `TODO.md` T022.
+
+#### 3. Engineering problem being solved
+
+A report reads several tables (day status, active generation, watermark, totals, adjustments). Under `READ COMMITTED` a batch committing between two of those statements could produce a total that never existed as a whole. Reporting therefore runs every read in one `REPEATABLE READ READ ONLY` transaction, and totals are a point lookup on the active projection generation rather than a scan of postings.
+
+#### 4. Files
+
+| File | Purpose |
+|---|---|
+| `src/modules/reporting/domain/reporting-query.ts` | Parses and validates day/currency/reason/limit/cursor; maps reason to event type |
+| `src/modules/reporting/domain/reporting-query.test.ts` | 5 unit tests for calendar dates, filters and bounds |
+| `src/modules/reporting/application/reporting-repository.ts` | Read port and view types |
+| `src/modules/reporting/infrastructure/postgres-reporting-repository.ts` | Snapshot reads of totals and adjustments |
+| `src/modules/reporting/infrastructure/reporting.integration.test.ts` | 8 real-PostgreSQL tests |
+| `src/api/reporting-routes.ts` | The two authenticated, store-scoped read routes |
+| `src/api/reporting-routes.test.ts` | 4 HTTP contract tests |
+| `src/shared/db/database.ts` | `withReadSnapshot` (`REPEATABLE READ READ ONLY`) |
+| `src/shared/errors/app-error.ts`, `src/api/error-response.ts` | `STORE_NOT_FOUND`, `BUSINESS_DAY_NOT_FOUND` (404) |
+| `migrations/20261204180000_create_reporting_read_indexes.sql` | Partial adjustment index |
+
+#### 5. Contracts
+
+**`GET /api/v1/stores/:storeId/daily-totals?businessDay=YYYY-MM-DD[&currencyCode=USD]`.** Returns `storeId`, `businessDay`, `status`, `closedAt`, `projectionGeneration`, `watermark.partitionSequence` and `currencies[]`: one totals object per currency (`salesMinor`, `returnsMinor`, `voidsMinor`, `adjustmentsMinor`, `netSalesMinor`, all decimal strings), ordered by currency. Codes are never added together. A day with no posting in the requested (or the store's) currency returns a zeroed bucket rather than an empty report.
+
+**`GET /api/v1/stores/:storeId/adjustments?businessDay=...&currencyCode=...&reason=LATE_EVENT|LATE_RETURN|LATE_VOID&limit=1..200&cursor=N`.** The day is the posting day. Returns `adjustments[]` in committed `partition_sequence` order, each with posting id, source event id/type, reason, original and posting business day, currency, signed amount, `referencePostingId`, sequence and links to the source event and the original day's report, plus `nextCursor` for keyset paging. Limit defaults to 50 and is capped at 200; one extra row is fetched to decide whether another page exists.
+
+**Snapshot.** Every method opens `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; the server rejects a write on this path. A posting and its totals delta commit in the same worker transaction, so a report either sees both or neither.
+
+**Errors.** Unknown store → 404 `STORE_NOT_FOUND`; a store with no row for that day → 404 `BUSINESS_DAY_NOT_FOUND`; malformed day, lowercase/short currency, unknown reason, non-integer or out-of-range limit, or non-numeric cursor → 400 `VALIDATION_ERROR` with `details.field`. A valid terminal asking for another store is refused with 403 `TERMINAL_NOT_AUTHORIZED_FOR_STORE` before any read, and the query store is always taken from the authenticated terminal, not the path.
+
+**Index.** `idx_financial_postings_adjustments (store_id, posting_business_day, partition_sequence) WHERE category = 'ADJUSTMENTS'` matches the filter and the sort. `store_day_totals` and `business_days` are already served by their primary keys.
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/reporting src/api` → 53 passed in 8 files (13 reporting tests among them).
+- `npm test` → 285 passed in 36 files (109 real-PostgreSQL integration tests).
+- `typecheck`, `lint`, `format:check`, `build` → exit 0.
+- The integration suite proves: sealed totals 1250 with status `CLOSED`, generation and watermark `3`; an open day reporting `adjustments = -50`, `net = -50`; a zero `EUR` bucket; `BUSINESS_DAY_NOT_FOUND` / `STORE_NOT_FOUND`; both adjustments traceable in sequence order with the late return referencing the sale posting; `limit=1` paging with `nextCursor = 2` then `3`; reason and currency filters; the planner choosing `idx_financial_postings_adjustments` under `enable_seqscan = off`; and an uncommitted posting plus its totals delta invisible before commit and visible after it.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| `no-unsafe-assignment` in the integration test | `expect.any(String)` is typed `any` | Replaced with fixed posting-id constants |
+| Prettier rejected 5 new files | Long signatures and call sites | `prettier --write` on the new module |
 
 ---
 

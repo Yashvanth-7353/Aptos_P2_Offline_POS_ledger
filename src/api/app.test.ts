@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
 import type { IngestionDependencies } from './app.js';
+import type { ReportingRepository } from '../modules/reporting/application/reporting-repository.js';
 import type { DatabaseHealth } from '../shared/db/database.js';
 import { createLogger } from '../shared/logging/logger.js';
 import { buildApp } from './app.js';
@@ -18,6 +19,11 @@ const INGESTION: IngestionDependencies = {
   },
   batchMaxEvents: 10,
   batchMaxBytes: 4_096,
+};
+
+const REPORTING: ReportingRepository = {
+  getDailyTotals: () => Promise.reject(new Error('reporting is not used in this suite')),
+  listAdjustments: () => Promise.reject(new Error('reporting is not used in this suite')),
 };
 
 function capturingLogger(): { logger: ReturnType<typeof createLogger>; output: string[] } {
@@ -50,6 +56,7 @@ function appWith(health: DatabaseHealth): {
       authenticator,
       database: { checkHealth: () => Promise.resolve(health) },
       ingestion: INGESTION,
+      reporting: REPORTING,
     }),
     output,
   };

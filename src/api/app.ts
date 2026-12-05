@@ -8,11 +8,13 @@ import Fastify, {
 } from 'fastify';
 
 import type { IngestionRepository } from '../modules/ingestion/application/ingestion-repository.js';
+import type { ReportingRepository } from '../modules/reporting/application/reporting-repository.js';
 import type { Database, DatabaseHealth } from '../shared/db/database.js';
 import { AppError } from '../shared/errors/app-error.js';
 import { newRequestId } from '../shared/logging/logger.js';
 import { toErrorResponse } from './error-response.js';
 import { registerIngestionRoutes } from './ingestion-routes.js';
+import { registerReportingRoutes } from './reporting-routes.js';
 import type { TerminalAuthenticator } from './terminal-authenticator.js';
 
 /**
@@ -44,6 +46,7 @@ export interface ApiDependencies {
   readonly database: Pick<Database, 'checkHealth'>;
   readonly authenticator: TerminalAuthenticator;
   readonly ingestion: IngestionDependencies;
+  readonly reporting: ReportingRepository;
 }
 
 export function buildApp(dependencies: ApiDependencies): ApiApp {
@@ -88,6 +91,11 @@ export function buildApp(dependencies: ApiDependencies): ApiApp {
     authenticator: dependencies.authenticator,
     maxEvents: dependencies.ingestion.batchMaxEvents,
     maxBytes: dependencies.ingestion.batchMaxBytes,
+  });
+
+  registerReportingRoutes(app, {
+    repository: dependencies.reporting,
+    authenticator: dependencies.authenticator,
   });
 
   app.setErrorHandler((error, request, reply) => {
