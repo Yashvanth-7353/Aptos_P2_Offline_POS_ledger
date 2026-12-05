@@ -23,7 +23,7 @@
 
 ## CURRENT STATUS BANNER
 
-**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **318 tests pass**, including 127 integration tests that ran against a real PostgreSQL server.
+**Phase 0 (T001–T008), the complete database schema (T009–T012), the shared primitives (T013), the simulator's terminal-local store with its offline uploader (T014–T015), the Fastify API with terminal authentication (T016), idempotent batch ingestion (T017), the database-backed batch worker (T018), sale processing with immutable postings and a store-day projection (T019) and return/void corrections with dependency parking and resolution (T020), and business-day posting, closing and late adjustments (T021) exist.** The repository has a compiling TypeScript project, a working test suite, an explicit layer map, a fail-fast environment contract, a JSON logger that redacts credentials, a PostgreSQL 18.7 service in Compose, one bounded `pg` pool per process with explicit transactions and timeouts, the single timestamped SQL migration runner with its `schema_migrations` history table, every table `STACK.md` §5 names, and the money, canonical-hash, event-schema, business-day and typed-error primitives. All gates (`typecheck`, `build`, `lint`, `format:check`, `test`, `test:coverage`) exit 0 and **330 tests pass**, including 133 integration tests that ran against a real PostgreSQL server.
 
 Three process roles run: the API accepts terminal batches, the worker settles sale, return and void batches into aggregates, postings and store-day totals and resolves corrections that arrived before their sale, and `day-close` seals a store's business day at its local 02:00 boundary and turns later effects into adjustments. There is no runnable POS simulator process. `src/` contains `shared/service-info.ts`, `shared/logging/*`, `shared/db/*`, `shared/money/*`, `shared/hashing/*`, `shared/events/*`, `shared/time/*`, `shared/errors/*`, `api/{app.ts,ingestion-routes.ts,terminal-auth.ts,terminal-authenticator.ts,error-response.ts}`, `modules/ingestion/*`, `modules/sales/*`, `modules/business-days/*`, `modules/stores/*`, `modules/simulator/*`, `workers/batch/*`, `main.ts`, `bootstrap/{api.ts,worker.ts,day-close.ts,database.ts,config/app-config.ts}`, and the migration CLI entry point.
 
@@ -36,13 +36,13 @@ Three process roles run: the API accepts terminal batches, the worker settles sa
 | Item | State |
 |---|---|
 | Current development phase | Phase 5 — Business-day close, late adjustments and reporting |
-| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022, T023, T024 |
-| Current task ID | None in progress. Next task is **T025** — Implement terminal-local offline spending and safe central lease reconciliation |
+| Completed TODO task IDs | T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020, T021, T022, T023, T024, T025 |
+| Current task ID | None in progress. Next task is **T026** — Implement the loyalty PN-counter end to end |
 | Remaining major tasks | T022–T032 (Phases 5–10 of `TODO.md`) |
-| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 318 tests pass. |
-| Test status | Vitest; 318 tests in 41 files, all passing headlessly. 191 are unit tests, including 22 against throw-away SQLite files; 127 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency, 8 reporting, 10 gift-card redemption, 8 gift-card lease) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
+| Application run status | The API role runs locally (`npm run api`) and as the Compose `api` service; `/health/live` answers 200, `/health/ready` reports the database round trip, and the three ingestion routes accept and report batches. The worker role (`node dist/main.js worker`) claims sale, return and void batches, resolves parked dependencies and writes aggregates, postings and totals. The `day-close` role (`node dist/main.js day-close`) closes every due store-day and books later effects as adjustments. There is no runnable POS simulator process. 330 tests pass. |
+| Test status | Vitest; 330 tests in 43 files, all passing headlessly. 197 are unit tests, including 28 against throw-away SQLite files; 133 are PostgreSQL integration tests (8 pool/runner, 12 core schema, 14 financial/projection, 10 gift-card/loyalty, 7 terminal authentication, 8 ingestion, 9 worker lifecycle, 9 sale processing, 9 return/void processing, 12 business-day close, 3 close/post concurrency, 8 reporting, 10 gift-card redemption, 8 gift-card lease, 6 lease reconciliation) that create and drop their own throw-away database. Race tests run independent pools to model two API replicas, two workers and two closers. No replay or load tests yet. |
 | Database status | PostgreSQL 18.7 (`postgres:18.7-alpine`) in Compose with a named volume at `/var/lib/postgresql` and a `pg_isready` health check, verified healthy and durable across a restart. Twenty-four central tables plus one view exist: `schema_migrations` plus every table in `STACK.md` §5, and six migrations are applied. The simulator has a separate four-table SQLite schema (`local_transactions`, `event_outbox`, `terminal_sequence`, `offline_leases`) in a per-terminal file (Section D.10). No seed data. |
-| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`. T022 is committed locally on `feature/daily-totals-query-api`, branched from the T021 head. T023 is committed locally on `feature/gift-card-redemption`, branched from the T022 commit; a review-fix commit on that branch closes two T022/T023 findings. T024 is committed locally on `feature/offline-lease-allocation`, branched from the review fix. None of these branches is pushed or merged. |
+| Version control | `main` at `3d45e33` (merge of PR #1, containing T001–T020). T021 is developed and pushed on `feature/business-day-close`. T022 is committed locally on `feature/daily-totals-query-api`, branched from the T021 head. T023 is committed locally on `feature/gift-card-redemption`, branched from the T022 commit; a review-fix commit on that branch closes two T022/T023 findings. T024 is committed locally on `feature/offline-lease-allocation`, branched from the review fix. T025 is committed locally on `feature/offline-spending-reconciliation`, branched from T024. None of these branches is pushed or merged. |
 | Known blockers | None for Phase 5. The assessment deadline remains unconfirmed (a human decision; see Section I.1). |
 
 ### A.2 Implemented features
@@ -2173,6 +2173,53 @@ Independent per-store limits multiply the worst-case exposure. The allocator mus
 - `npm test` → 318 passed in 41 files (127 real-PostgreSQL integration tests).
 - `typecheck`, `lint`, `format:check`, `build` → exit 0.
 - The worked example: `B = 3000`, `L = 2500`, two `2500` leases issued (`R = 5000 <= 5500`), the third refused; five concurrent `2500` requests produced exactly two leases and `R = 5000`. A 2500 lease left 500 online spendable, so a 1000 redemption failed with `INSUFFICIENT_BALANCE` and 500 succeeded. Modified, expired, fenced and stale-epoch tokens all failed verification; the stored row held the SHA-256 token hash, never the token.
+
+---
+
+### C.25 T025 — Terminal-local offline spending and lease reconciliation
+
+**Status:** IMPLEMENTED and verified. The loyalty PN-counter is T026.
+
+#### 1. Feature name and purpose
+
+Let a disconnected terminal spend a signed lease safely, then reconcile it centrally so each offline redemption is debited exactly once and unused authority is released.
+
+#### 2. Related Aptos requirement
+
+`PROJECT.md` §7; `STACK.md` §5.6, §6.8, §7.5; ADR-015; `TODO.md` T025.
+
+#### 3. Engineering problem being solved
+
+A terminal cannot ask the database whether a redemption fits: it is offline. The local file must therefore hold the lease and its spend counter, and the local transaction must cover both the event and the counter. On reconnect, the centre must not trust the terminal's arithmetic: it re-validates the signed claim and every ingested event, then applies each debit once.
+
+#### 4. Files
+
+| File | Purpose |
+|---|---|
+| `src/modules/simulator/infrastructure/local-lease-store.ts` | Durable local lease facts, spend counter, closed/fenced state |
+| `src/modules/simulator/application/offline-lease-spender.ts` | The atomic local spend |
+| `src/modules/simulator/application/offline-lease-spender.test.ts` | 6 SQLite tests |
+| `src/modules/simulator/infrastructure/local-event-store.ts` | Added `hasEvent` for redemption idempotency |
+| `src/modules/gift-cards/application/lease-reconciliation-repository.ts` | Reconciliation command/result port |
+| `src/modules/gift-cards/infrastructure/postgres-lease-reconciliation-repository.ts` | The central reconciliation transaction |
+| `src/modules/gift-cards/infrastructure/lease-reconciliation.integration.test.ts` | 6 real-PostgreSQL tests incl. the 40-card scenario |
+
+#### 5. Contracts
+
+**Local spend.** One SQLite immediate transaction: lease exists, is `ACTIVE`, unexpired on the terminal clock, and belongs to this terminal/card/currency → the redemption event ID is absent from `local_transactions` → `spent + amount <= authorized` → write the `giftcard_redeem` event with `payload.mode = OFFLINE` and `payload.leaseId`, its `PENDING` outbox row, and `spent_minor`. A replay returns `duplicate: true` with the stored values; a replay with different content conflicts and rolls back. Reopening the file preserves spend.
+
+**Central reconcile.** Verify the HMAC token and that it names this lease/store/terminal → lock the card row, then the lease row → match the claim to the stored lease → for each redemption, require an ingested `giftcard_redeem` event whose payload names this lease and whose card, currency, terminal, store and amount match → sum existing plus new spend and require `<= authorized` → apply each new debit once (`APPLIED` `OFFLINE` redemption, one `OFFLINE_REDEMPTION` ledger entry, event state `APPLIED`) → close the lease with `final_spend_minor` (so only unused authority is released) → flag a negative card balance `OVERDRAWN`. A closed lease replay verifies the recorded outcome and returns `ALREADY_CLOSED`; a different redemption set on a closed lease is refused. An un-ingested event fails with `EVENT_NOT_FOUND` and releases nothing, so an uncertain lease stays encumbered.
+
+#### 6. Actual results
+
+- `npx vitest run src/modules/simulator src/modules/gift-cards` → 67 passed in 10 files.
+- `npm test` → 330 passed in 43 files (133 real-PostgreSQL integration tests).
+- `typecheck`, `lint`, `format:check`, `build` → exit 0.
+- 40 cards, 3 stores: each card took two 2500 leases from two stores and reconciled both, spending 5000 against a bound of 5500; every card ended at `-2000` and `OVERDRAWN`, and every lease closed with `releasedAuthorityMinor = 0`.
+
+| Failure | Cause | Resolution |
+|---|---|---|
+| Two lint errors | An unused loop index and an unused first-spend value | Removed the index and asserted the first result inline |
 
 ---
 
